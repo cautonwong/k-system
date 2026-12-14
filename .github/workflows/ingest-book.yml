@@ -1,0 +1,79 @@
+name: Ingest PDF/EPUB Book (6-Stage Cloud Pipeline)
+
+on:
+  workflow_dispatch:
+    inputs:
+      book_url:
+        description: "PDF 或 EPUB 下载链接（支持 Google Drive 分享链接；原书仅临时下载，不入库）"
+        required: true
+        type: string
+      subject_slug:
+        description: "学科英文标识（如 physics-mech、linear-algebra）"
+        required: true
+        type: string
+      subject_name:
+        description: "学科中文名称（如 大学物理·力学）"
+        required: true
+        type: string
+      commit_to_pages:
+        description: "是否将生成的静态学科包与 Manim 脚本提交回 main 并自动发布到 GitHub Pages"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  ingest:
+    name: Cloud 6-Stage Book Ingest (${{ inputs.subject_slug }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout k-system repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight PDF/EPUB parser deps
+        run: pip install --no-cache-dir -q pypdf
+
+      - name: Run 6-stage copyright-safe ingest pipeline
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL_ID: ${{ secrets.LLM_MODEL_ID }}
+        run: |
+          python3 backend/scripts/run_cloud_ingest.py \
+            --book-url "${{ inputs.book_url }}" \
+            --subject-slug "${{ inputs.subject_slug }}" \
+            --subject-name "${{ inputs.subject_name }}" | tee ingest_summary.json
+
+      - name: Commit generated subject bundle & Manim scripts (raw book never committed)
+        if: ${{ inputs.commit_to_pages }}
+        run: |
+          git config user.name "k-system-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/subjects/ data/generated/
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "feat(ingest): publish cloud-ingested subject ${{ inputs.subject_slug }}"
+            git push origin HEAD:main
+          fi
+
+      - name: Write Job Summary
+        run: |
+          {
+            echo "## 📚 k-system 云端 6 阶段 PDF/EPUB 流水线完成"
+            echo ""
+            echo "- **学科**: \`${{ inputs.subject_name }}\` (\`${{ inputs.subject_slug }}\`)"
+            echo "- **安全保障**: 原书仅在 Runner 临时目录解析，未提交至 Git 仓库"
+            echo '```json'
+            cat ingest_summary.json
+            echo '```'
+            echo ""
+            echo "GitHub Pages 重新部署约 30-60 秒后，打开页面顶部 **学科下拉框** 即可切换到新学科。"
+          } >> "$GITHUB_STEP_SUMMARY"

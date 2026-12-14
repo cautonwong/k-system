@@ -2017,6 +2017,20 @@ tSvg.addEventListener("wheel", (e) => {
         </ol>
         <div id="ingestLogBox" class="max-h-28 overflow-y-auto bg-slate-900 text-emerald-300 p-2 rounded text-[10.5px] font-mono">等待上传书籍文件（需在 Docker 本地后端模式下运行完整解析与 Manim 渲染）...</div>
       </div>
+      <div class="pt-2.5 border-t border-slate-200 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-violet-900">☁️ GitHub Actions 云端流水线（GitHub Pages 直接可用）</span>
+          <a href="https://github.com/cautonwong/k-system/actions/workflows/ingest-book.yml" target="_blank" rel="noopener noreferrer" class="text-[11px] text-sky-700 hover:underline">查看工作流 ↗</a>
+        </div>
+        <div class="text-[11px] text-slate-500">原书仅在云端 Runner 临时下载解析后自动销毁（不入库）；提取的静态学科 JSON 自动发布到 GitHub Pages 顶部「学科下拉框」。</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input id="cloudBookUrlInput" type="text" placeholder="PDF/EPUB 下载直链（支持 Google Drive 分享链接）" class="sm:col-span-2 w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-xs font-mono" />
+          <input id="cloudSubSlugInput" type="text" value="physics-mech" placeholder="学科 slug (如 physics-mech)" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-xs font-mono" />
+          <input id="cloudSubNameInput" type="text" value="大学物理·力学" placeholder="学科中文名" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-xs" />
+        </div>
+        <button id="cloudIngestBtn" class="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition">🚀 触发 GitHub Actions 云端 6 阶段流水线</button>
+        <div id="cloudIngestStatus" class="hidden p-2 rounded-md border text-[11px]"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -3067,20 +3081,24 @@ tSvg.addEventListener("wheel", (e) => {
 
   async function loadSubjectsList() {
     if (!subjSelect) return;
+    let list = null;
     try {
       const res = await fetch("/api/subjects");
-      if (!res.ok) return;
-      const list = await res.json();
-      if (!Array.isArray(list) || !list.length) return;
-      subjSelect.innerHTML = list.map(s => {
-        const label = s.slug === "math-1981-exp"
-          ? `学科: 数学·实验教材 (${s.node_count})`
-          : `学科: ${s.name} (${s.node_count})`;
-        return `<option value="${s.slug}">${label}</option>`;
-      }).join("");
-    } catch (_) {
-      // Static GitHub Pages mode: keep built-in default option silently
+      if (res.ok) list = await res.json();
+    } catch (_) {}
+    if (!Array.isArray(list) || !list.length) {
+      try {
+        const res2 = await fetch("./subjects/index.json");
+        if (res2.ok) list = await res2.json();
+      } catch (_) {}
     }
+    if (!Array.isArray(list) || !list.length) return;
+    subjSelect.innerHTML = list.map(s => {
+      const label = s.slug === "math-1981-exp"
+        ? `学科: 数学·实验教材 (${s.node_count})`
+        : `学科: ${s.name} (${s.node_count})`;
+      return `<option value="${s.slug}">${label}</option>`;
+    }).join("");
   }
 
   function renderImportedSubjectGraph(data) {
@@ -3144,9 +3162,16 @@ tSvg.addEventListener("wheel", (e) => {
       return;
     }
     try {
-      const res = await fetch(`/api/subjects/${encodeURIComponent(slug)}/graph`);
-      if (!res.ok) throw new Error("加载学科图谱失败");
-      const data = await res.json();
+      let data = null;
+      try {
+        const res = await fetch(`/api/subjects/${encodeURIComponent(slug)}/graph`);
+        if (res.ok) data = await res.json();
+      } catch (_) {}
+      if (!data) {
+        const res2 = await fetch(`./subjects/${encodeURIComponent(slug)}.json`);
+        if (!res2.ok) throw new Error("加载学科图谱失败");
+        data = await res2.json();
+      }
       renderImportedSubjectGraph(data);
       subOverlay?.classList.remove("hidden");
     } catch (err) {
@@ -3384,6 +3409,68 @@ tSvg.addEventListener("wheel", (e) => {
 
   document.getElementById("refreshManimRelBtn")?.addEventListener("click", refreshManimReleases);
   document.getElementById("openManimBtn")?.addEventListener("click", refreshManimReleases);
+
+  document.getElementById("cloudIngestBtn")?.addEventListener("click", async () => {
+    const bookUrl = (document.getElementById("cloudBookUrlInput")?.value || "").trim();
+    const slug = (document.getElementById("cloudSubSlugInput")?.value || "").trim() || "custom-book";
+    const name = (document.getElementById("cloudSubNameInput")?.value || "").trim() || slug;
+    const st = document.getElementById("cloudIngestStatus");
+    const wfUrl = `https://github.com/${GH_REPO}/actions/workflows/ingest-book.yml`;
+    const pat = (localStorage.getItem(GH_PAT_KEY) || "").trim();
+
+    if (!bookUrl) {
+      if (st) {
+        st.className = "p-2 rounded-md border text-[11px] bg-rose-50 border-rose-200 text-rose-800";
+        st.textContent = "请先填入 PDF / EPUB 的下载链接（支持 Google Drive 分享链接）。";
+        st.classList.remove("hidden");
+      }
+      return;
+    }
+
+    if (pat) {
+      if (st) {
+        st.className = "p-2 rounded-md border text-[11px] bg-sky-50 border-sky-200 text-sky-900";
+        st.textContent = "正在触发 GitHub Actions 云端 6 阶段流水线…";
+        st.classList.remove("hidden");
+      }
+      try {
+        const res = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/ingest-book.yml/dispatches`, {
+          method: "POST",
+          headers: {
+            "Accept": "application/vnd.github+json",
+            "Authorization": `Bearer ${pat}`,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            ref: "main",
+            inputs: { book_url: bookUrl, subject_slug: slug, subject_name: name, commit_to_pages: "true" }
+          })
+        });
+        if (res.status === 204 || res.ok) {
+          st.className = "p-2 rounded-md border text-[11px] bg-emerald-50 border-emerald-200 text-emerald-900";
+          st.innerHTML = `✓ 已成功触发云端 6 阶段流水线！<a href="${wfUrl}" target="_blank" rel="noopener noreferrer" class="underline font-bold ml-1">查看实时进度 ↗</a>（完成后约 1 分钟刷新页面即可在顶部下拉框切换新学科）。`;
+          return;
+        }
+        const err = await res.text();
+        st.className = "p-2 rounded-md border text-[11px] bg-rose-50 border-rose-200 text-rose-900";
+        st.textContent = `触发失败 (${res.status})：${err.slice(0, 180)}`;
+        return;
+      } catch (err) {
+        st.className = "p-2 rounded-md border text-[11px] bg-rose-50 border-rose-200 text-rose-900";
+        st.textContent = `请求失败：${err.message}`;
+        return;
+      }
+    }
+
+    window.open(wfUrl, "_blank", "noopener,noreferrer");
+    if (st) {
+      st.className = "p-2 rounded-md border text-[11px] bg-sky-50 border-sky-200 text-sky-900";
+      st.innerHTML = `已打开 GitHub Actions 流水线页面，点击 <b>Run workflow</b> 粘贴链接即可免 Token 运行；若在「🎬 Manim」弹窗中填过带 <code>actions:write</code> 的 PAT，此处可直接一键触发。`;
+      st.classList.remove("hidden");
+    }
+  });
+
 })();
 </script>
 
