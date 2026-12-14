@@ -932,13 +932,30 @@ function renderInspector() {
     const EX_LIMIT = state.expandExId === n.id ? allEx.length : 6;
     const PR_LIMIT = state.expandPrId === n.id ? allPr.length : 8;
 
+    window.__ksCurrentProbPool = {
+      kpId: n.id,
+      kpTitle: n.t,
+      sourceLabel: `${n.vn} · ${secBadges.join(' + ') || n.ch}`,
+      items: {}
+    };
+
     const exHtml = allEx.length
-      ? allEx.slice(0, EX_LIMIT).map((ex) => `
+      ? allEx.slice(0, EX_LIMIT).map((ex, idx) => {
+          const cid = `ex-${n.id}-${idx}`;
+          window.__ksCurrentProbPool.items[cid] = {
+            cid, kind: "例题", label: ex.id,
+            q: ex.q, sol: ex.sol || "",
+            source_ref: `${n.vn} · ${secBadges[0] || n.ch}`
+          };
+          return `
           <div class="p-2.5 rounded-md bg-blue-50/60 border border-blue-200/80 text-slate-800 leading-relaxed space-y-1.5">
             <div class="whitespace-pre-line"><span class="inline-block px-1.5 py-0.5 rounded bg-[#0D5EA6] text-white text-[10px] font-bold mr-1.5">${esc(ex.id)}</span>${esc(ex.q.replace(/^例\s*\d+(?:\.\d+)?\s*/, ''))}</div>
-            ${ex.sol ? `<details class="text-[11px] text-slate-600 bg-white/80 rounded px-2 py-1 border border-blue-100"><summary class="cursor-pointer font-semibold text-sky-700 select-none">查看原书解答思路</summary><div class="mt-1 whitespace-pre-line leading-relaxed">${esc(ex.sol)}</div></details>` : ''}
-          </div>
-        `).join("")
+            <div class="flex items-center justify-between gap-2 pt-1">
+              ${ex.sol ? `<details class="flex-1 text-[11px] text-slate-600 bg-white/80 rounded px-2 py-1 border border-blue-100"><summary class="cursor-pointer font-semibold text-sky-700 select-none">查看原书解答思路</summary><div class="mt-1 whitespace-pre-line leading-relaxed">${esc(ex.sol)}</div></details>` : '<span class="text-[10.5px] text-slate-400">可点击右侧启动七步带练</span>'}
+              <button data-cram-open="${esc(cid)}" class="shrink-0 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-semibold">🧭 七步带练</button>
+            </div>
+          </div>`;
+        }).join("")
       : '<div class="text-slate-400 italic p-2 bg-slate-50 rounded border border-slate-100">本节原书正文以定理/概念推导为主，未单列编号例题。</div>';
 
     const exMoreBtn = allEx.length > EX_LIMIT
@@ -959,6 +976,14 @@ function renderInspector() {
     const qHtml = allPr.length
       ? probSummaryBar + allPr.slice(0, PR_LIMIT).map((q) => {
           const pKey = `${n.id}:${q.g}:${q.n}`;
+          const prCid = `pr-${n.id}-${q.g}-${q.n}`;
+          if (window.__ksCurrentProbPool) {
+            window.__ksCurrentProbPool.items[prCid] = {
+              cid: prCid, kind: "习题", label: `${q.g} #${q.n}`,
+              q: q.q, sol: q.ans || "",
+              source_ref: `${n.vn} · ${secBadges[0] || n.ch}`
+            };
+          }
           const curSt = probStatusMap[pKey] || "";
           const borderCls = curSt === "done"
             ? "bg-emerald-50 border-emerald-400"
@@ -970,6 +995,7 @@ function renderInspector() {
               <button data-prob-mark="${esc(pKey)}" data-mark-val="done" class="px-2 py-0.5 rounded border ${curSt === 'done' ? 'bg-emerald-600 text-white border-emerald-600 font-semibold' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'}">✓ 会做</button>
               <button data-prob-mark="${esc(pKey)}" data-mark-val="fuzzy" class="px-2 py-0.5 rounded border ${curSt === 'fuzzy' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50'}">⚡ 模糊</button>
               <button data-prob-mark="${esc(pKey)}" data-mark-val="wrong" class="px-2 py-0.5 rounded border ${curSt === 'wrong' ? 'bg-rose-600 text-white border-rose-600 font-semibold' : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'}">✗ 不会(入复习)</button>
+              <button data-cram-open="${esc('pr-' + n.id + '-' + q.g + '-' + q.n)}" class="ml-auto px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">🧭 七步带练</button>
             </div>
           </div>`;
         }).join("")
@@ -992,6 +1018,7 @@ function renderInspector() {
           <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">真实原书习题 ${allPr.length} 道</span>
         </div>
       </div>
+      <div id="examCramHost" class="hidden"></div>
       <div class="space-y-2">
         <div class="font-bold text-[#0D5EA6]">原书例题（本节实录共 ${allEx.length} 题）</div>
         <div class="space-y-2">${exHtml}</div>
@@ -2261,6 +2288,229 @@ tSvg.addEventListener("wheel", (e) => {
       } catch (_) {}
     }
     if (typeof renderInspector === "function") renderInspector();
+  });
+
+  // Exam Cram Coach: 7-step interactive drill controller
+  const KS_CRAM_LOG_KEY = "ksystem_cram_log_v1";
+  let activeCramState = null;
+
+  function extractVarHints(text) {
+    const vars = Array.from(new Set((String(text || "").match(/[a-zA-Z](?:_[0-9a-zA-Z]+)?/g) || []).filter(v => v.length <= 4))).slice(0, 8);
+    const nums = Array.from(new Set((String(text || "").match(/-?\d+(?:\.\d+)?(?:\/\d+)?/g) || []))).slice(0, 6);
+    return { vars, nums };
+  }
+
+  function splitSolutionSteps(sol) {
+    const raw = String(sol || "").trim();
+    if (!raw) return [];
+    const lines = raw.split(/\n+|(?<=[。；;])\s*/).map(s => s.trim()).filter(Boolean);
+    return lines.length ? lines : [raw];
+  }
+
+  function renderExamCramCard() {
+    const host = document.getElementById("examCramHost");
+    if (!host || !activeCramState) return;
+    const item = activeCramState.item;
+    const escH = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const hints = extractVarHints(item.q);
+    const steps = activeCramState.steps;
+    const shownSteps = steps.slice(0, activeCramState.revealedCount);
+    const allRevealed = steps.length > 0 && activeCramState.revealedCount >= steps.length;
+
+    host.innerHTML = `
+      <div class="rounded-lg border-2 border-indigo-400 bg-white shadow-md overflow-hidden text-xs">
+        <div class="px-3 py-2 bg-indigo-700 text-white flex items-center justify-between">
+          <div class="font-bold">🧭 Exam Cram 七步带练 · ${escH(item.kind)} ${escH(item.label)}</div>
+          <button id="closeExamCramBtn" class="text-indigo-200 hover:text-white text-xs">收起 ✕</button>
+        </div>
+        <div class="p-3 space-y-2.5 text-slate-800">
+          <div class="p-2 rounded bg-slate-50 border border-slate-200 space-y-1">
+            <div class="flex items-center justify-between text-[10.5px] text-slate-500">
+              <span class="font-bold text-indigo-800">① 原题原文</span>
+              <span>出处：${escH(item.source_ref)}</span>
+            </div>
+            <div class="whitespace-pre-line leading-relaxed">${escH(item.q)}</div>
+          </div>
+
+          <div class="p-2 rounded bg-sky-50/70 border border-sky-200 space-y-1">
+            <div class="font-bold text-[11px] text-sky-900">② 关键词 → 变量映射</div>
+            <div class="flex flex-wrap gap-1 text-[10.5px]">
+              ${hints.vars.length ? hints.vars.map(v => `<span class="px-1.5 py-0.5 rounded bg-white border border-sky-200 font-mono text-sky-800">${escH(v)}</span>`).join("") : '<span class="text-slate-400">（文字概念题，重点标出已知与求证）</span>'}
+              ${hints.nums.map(v => `<span class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 font-mono text-amber-800">${escH(v)}</span>`).join("")}
+            </div>
+          </div>
+
+          <div class="p-2 rounded bg-amber-50/70 border border-amber-200 space-y-1.5">
+            <div class="font-bold text-[11px] text-amber-900">③「第一眼」直觉预判（先猜再推导，破除流畅幻觉）</div>
+            <textarea id="cramFirstGlanceInput" rows="2" placeholder="不看答案，先写下你的第一眼思路、关键公式或大致结论..." class="w-full px-2 py-1 text-[11px] border border-amber-300 rounded bg-white">${escH(activeCramState.firstGlance)}</textarea>
+            ${!activeCramState.unlocked ? `<button id="cramUnlockBtn" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold">锁定第一眼，进入按步推导 →</button>` : `<div class="text-[10.5px] text-emerald-700 font-semibold">✓ 已锁定第一眼预判，可按得分步骤逐行揭晓</div>`}
+          </div>
+
+          ${activeCramState.unlocked ? `
+          <div class="p-2 rounded bg-indigo-50/60 border border-indigo-200 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-[11px] text-indigo-900">④ 从初始公式写起 · 按步得分解析 ${activeCramState.aiSol ? '<span class="text-amber-600">🟡 AI拆解</span>' : ''}</span>
+              <span class="text-[10.5px] text-indigo-700">${shownSteps.length}/${steps.length || 0} 步</span>
+            </div>
+            ${shownSteps.length ? `<ol class="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed">${shownSteps.map(s => `<li>${escH(s)}</li>`).join("")}</ol>` : '<div class="text-[11px] text-slate-500">原书未附解答或尚未展开步骤。</div>'}
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              ${!allRevealed && steps.length > 0 ? `<button id="cramNextStepBtn" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold">揭晓下一步 (${shownSteps.length + 1}/${steps.length})</button>` : ''}
+              ${steps.length === 0 ? `<button id="cramAiStepsBtn" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold">✨ 🟡 AI 按初始公式拆解得分步骤</button>` : ''}
+            </div>
+          </div>
+
+          ${allRevealed ? `
+          <div class="p-2 rounded bg-emerald-50/70 border border-emerald-200 space-y-1">
+            <div class="font-bold text-[11px] text-emerald-900">⑤ 答案与「第一眼」对照校验</div>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <div class="p-1.5 rounded bg-white border border-amber-200"><div class="text-[10px] text-amber-700 font-bold">你的第一眼</div><div>${escH(activeCramState.firstGlance || "（未填写）")}</div></div>
+              <div class="p-1.5 rounded bg-white border border-emerald-200"><div class="text-[10px] text-emerald-700 font-bold">最终结论</div><div>${escH(steps[steps.length - 1] || "")}</div></div>
+            </div>
+          </div>` : ''}
+
+          <div class="p-2 rounded bg-violet-50/70 border border-violet-200 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-[11px] text-violet-900">⑥ 🟡 只改一个条件的变形题</span>
+              <button id="cramGenVariantBtn" class="px-2 py-0.5 rounded bg-violet-600 hover:bg-violet-700 text-white text-[10.5px] font-semibold">${activeCramState.variantText ? '重新生成变形题' : '✨ AI 生成变形题'}</button>
+            </div>
+            <div id="cramVariantBox" class="text-[11px] whitespace-pre-line leading-relaxed text-slate-700">${activeCramState.variantText ? escH(activeCramState.variantText) : '<span class="text-slate-400">点击右上角，自动基于本题只改一个条件生成贴合考试命题风格的变形题。</span>'}</div>
+          </div>
+
+          <div class="p-2 rounded bg-rose-50/60 border border-rose-200 space-y-1.5">
+            <div class="font-bold text-[11px] text-rose-900">⑦ 阅卷自批与丢分点记录（自动联动 FSRS 今日复习）</div>
+            <input id="cramMistakeNote" type="text" value="${escH(activeCramState.mistakeNote)}" placeholder="记录丢分原因（如：符号漏负号、忘记检验定义域...）" class="w-full px-2 py-1 text-[11px] border border-rose-200 rounded bg-white" />
+            <div class="flex flex-wrap gap-1.5">
+              <button data-cram-grade="full" class="px-2.5 py-1 rounded border text-[11px] ${activeCramState.grade === 'full' ? 'bg-emerald-600 text-white border-emerald-600 font-semibold' : 'bg-white text-emerald-700 border-emerald-300 hover:bg-emerald-50'}">💯 全对满分</button>
+              <button data-cram-grade="step" class="px-2.5 py-1 rounded border text-[11px] ${activeCramState.grade === 'step' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'bg-white text-amber-700 border-amber-300 hover:bg-amber-50'}">📝 步骤漏分(入复习)</button>
+              <button data-cram-grade="miss" class="px-2.5 py-1 rounded border text-[11px] ${activeCramState.grade === 'miss' ? 'bg-rose-600 text-white border-rose-600 font-semibold' : 'bg-white text-rose-700 border-rose-300 hover:bg-rose-50'}">🧭 思路跑偏(入复习)</button>
+            </div>
+            ${activeCramState.gradeMsg ? `<div class="text-[10.5px] text-emerald-700 font-medium">${escH(activeCramState.gradeMsg)}</div>` : ''}
+          </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+    host.classList.remove("hidden");
+  }
+
+  document.addEventListener("click", async (e) => {
+    const openBtn = e.target.closest?.("[data-cram-open]");
+    if (openBtn) {
+      const cid = openBtn.getAttribute("data-cram-open");
+      const item = window.__ksCurrentProbPool?.items?.[cid];
+      if (!item) return;
+      let logs = {};
+      try { logs = JSON.parse(localStorage.getItem(KS_CRAM_LOG_KEY) || "{}"); } catch (_) {}
+      const prev = logs[cid] || {};
+      activeCramState = {
+        item,
+        steps: splitSolutionSteps(item.sol),
+        aiSol: false,
+        revealedCount: 0,
+        firstGlance: prev.firstGlance || "",
+        unlocked: Boolean(prev.firstGlance),
+        variantText: prev.variantText || "",
+        mistakeNote: prev.mistakeNote || "",
+        grade: prev.grade || "",
+        gradeMsg: ""
+      };
+      renderExamCramCard();
+      document.getElementById("examCramHost")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+
+    if (e.target.closest?.("#closeExamCramBtn")) {
+      activeCramState = null;
+      document.getElementById("examCramHost")?.classList.add("hidden");
+      return;
+    }
+
+    if (e.target.closest?.("#cramUnlockBtn") && activeCramState) {
+      activeCramState.firstGlance = (document.getElementById("cramFirstGlanceInput")?.value || "").trim();
+      activeCramState.unlocked = true;
+      if (activeCramState.steps.length > 0 && activeCramState.revealedCount === 0) activeCramState.revealedCount = 1;
+      renderExamCramCard();
+      return;
+    }
+
+    if (e.target.closest?.("#cramNextStepBtn") && activeCramState) {
+      activeCramState.firstGlance = (document.getElementById("cramFirstGlanceInput")?.value || activeCramState.firstGlance).trim();
+      activeCramState.revealedCount = Math.min(activeCramState.steps.length, activeCramState.revealedCount + 1);
+      renderExamCramCard();
+      return;
+    }
+
+    if (e.target.closest?.("#cramAiStepsBtn") && activeCramState) {
+      const btn = e.target.closest("#cramAiStepsBtn");
+      btn.textContent = "正在按初始公式拆解得分步骤...";
+      btn.disabled = true;
+      try {
+        const cfg = typeof window.ksGetAiConfig === "function" ? window.ksGetAiConfig() : {};
+        const reply = await window.ksCallDirectLlm(
+          cfg,
+          "你是 Exam Cram Coach 阅卷老师。请严格从最原始公式/公理出发，把解题过程拆为 3 到 5 个清晰得分步骤，每行一步，不要寒暄。",
+          [{ role: "user", content: `知识点：${window.__ksCurrentProbPool?.kpTitle || ""}\n原题：${activeCramState.item.q}` }],
+          900
+        );
+        activeCramState.steps = splitSolutionSteps(reply);
+        activeCramState.aiSol = true;
+        activeCramState.revealedCount = 1;
+      } catch (err) {
+        activeCramState.steps = [`🟡 拆解失败：${err.message}（请先在顶部「⚙ AI设置」配置并测试模型）`];
+        activeCramState.aiSol = true;
+        activeCramState.revealedCount = 1;
+      }
+      renderExamCramCard();
+      return;
+    }
+
+    if (e.target.closest?.("#cramGenVariantBtn") && activeCramState) {
+      const box = document.getElementById("cramVariantBox");
+      if (box) box.textContent = "正在生成只改一个条件的变形题...";
+      try {
+        const cfg = typeof window.ksGetAiConfig === "function" ? window.ksGetAiConfig() : {};
+        const reply = await window.ksCallDirectLlm(
+          cfg,
+          "你是 Exam Cram Coach 命题教练。请基于原题，只修改一个条件（如系数、边界、符号或问法）出一道变形题，并给出简明参考答案与易错提醒，开头标注 🟡。",
+          [{ role: "user", content: `原题：${activeCramState.item.q}` }],
+          700
+        );
+        activeCramState.variantText = reply.trim();
+      } catch (err) {
+        activeCramState.variantText = `🟡 生成失败：${err.message}（请先在顶部「⚙ AI设置」配置可用模型）`;
+      }
+      renderExamCramCard();
+      return;
+    }
+
+    const gradeBtn = e.target.closest?.("[data-cram-grade]");
+    if (gradeBtn && activeCramState) {
+      const g = gradeBtn.getAttribute("data-cram-grade");
+      activeCramState.grade = g;
+      activeCramState.mistakeNote = (document.getElementById("cramMistakeNote")?.value || "").trim();
+      activeCramState.firstGlance = (document.getElementById("cramFirstGlanceInput")?.value || activeCramState.firstGlance).trim();
+      let logs = {};
+      try { logs = JSON.parse(localStorage.getItem(KS_CRAM_LOG_KEY) || "{}"); } catch (_) {}
+      logs[activeCramState.item.cid] = {
+        firstGlance: activeCramState.firstGlance,
+        variantText: activeCramState.variantText,
+        mistakeNote: activeCramState.mistakeNote,
+        grade: g,
+        updatedAt: Date.now()
+      };
+      try { localStorage.setItem(KS_CRAM_LOG_KEY, JSON.stringify(logs)); } catch (_) {}
+      if ((g === "step" || g === "miss") && typeof state !== "undefined" && state.selectedId) {
+        try {
+          const fsrs = JSON.parse(localStorage.getItem("ksystem_fsrs_v1") || "{}");
+          fsrs[String(state.selectedId)] = { due: Date.now(), rating: g === "miss" ? 1 : 2, updated: Date.now() };
+          localStorage.setItem("ksystem_fsrs_v1", JSON.stringify(fsrs));
+        } catch (_) {}
+        activeCramState.gradeMsg = "✓ 已记录丢分点，并将当前知识点加入「🧠 今日复习」队列。";
+      } else {
+        activeCramState.gradeMsg = "✓ 已记录本题满分过关！";
+      }
+      renderExamCramCard();
+    }
   });
 
   // Wire close buttons for all modals
