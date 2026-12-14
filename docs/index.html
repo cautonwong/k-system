@@ -84,6 +84,7 @@
     <div class="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
       <button id="viewGraphBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded bg-[#0D5EA6] text-white">全景演绎图</button>
       <button id="viewTreeBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">公理生长树</button>
+      <button id="viewEgoBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">因果聚焦图</button>
       <button id="viewTableBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">公理目录表</button>
     </div>
   </div>
@@ -205,6 +206,36 @@
   </section>
 
   <!-- Table View Container (Hidden by default) -->
+    <!-- Local Causal Focus & Mastery Heatmap View (因果聚焦图) -->
+  <section id="egoPane" class="hidden flex-1 relative bg-slate-50 overflow-hidden flex flex-col">
+    <div id="egoToolbar" class="no-print bg-white/95 border-b border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-bold text-slate-800">🎯 局部因果聚焦（前后 2 跳公理链）</span>
+        <span id="egoStatsPill" class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-medium"></span>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <label class="flex items-center gap-1.5 cursor-pointer select-none text-[11px] text-slate-700 font-medium">
+          <input id="egoHeatToggle" type="checkbox" checked class="rounded border-slate-300" />
+          <span>🔥 掌握度热力着色（0–5 反流畅幻觉账本）</span>
+        </label>
+        <button id="egoHopToggle" class="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium">显示深度：2 跳</button>
+      </div>
+    </div>
+    <div class="flex-1 relative overflow-hidden">
+      <svg id="egoSvg" class="w-full h-full select-none"></svg>
+      <div id="egoTooltip" class="hidden fixed z-40 pointer-events-none max-w-xs bg-slate-900/95 text-white text-[11px] px-2.5 py-2 rounded-lg shadow-xl border border-slate-700"></div>
+      <div class="no-print absolute bottom-3 left-3 bg-white/90 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10.5px] text-slate-600 shadow-xs flex items-center gap-2 flex-wrap">
+        <span class="font-semibold text-slate-700">掌握度图例：</span>
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">0 未学</span>
+        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">1 听懂</span>
+        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">2 当日自推(上限)</span>
+        <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">3 隔日复现</span>
+        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">4 跨天迁移</span>
+        <span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white">5 融会贯通</span>
+      </div>
+    </div>
+  </section>
+
   <section id="tablePane" class="hidden flex-1 bg-white overflow-auto scroll-thin p-4">
     <div class="max-w-6xl mx-auto">
       <div class="flex items-center justify-between mb-3">
@@ -1109,14 +1140,18 @@ function switchView(v) {
   state.view = v;
   document.getElementById("graphPane").classList.toggle("hidden", v !== "graph");
   document.getElementById("treePane").classList.toggle("hidden", v !== "tree");
+  document.getElementById("egoPane").classList.toggle("hidden", v !== "ego");
   document.getElementById("tablePane").classList.toggle("hidden", v !== "table");
   const activeCls = "pill-btn px-2.5 py-1 text-xs font-medium rounded bg-[#0D5EA6] text-white";
   const idleCls = "pill-btn px-2.5 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900";
   document.getElementById("viewGraphBtn").className = v === "graph" ? activeCls : idleCls;
   document.getElementById("viewTreeBtn").className = v === "tree" ? activeCls : idleCls;
+  document.getElementById("viewEgoBtn").className = v === "ego" ? activeCls : idleCls;
   document.getElementById("viewTableBtn").className = v === "table" ? activeCls : idleCls;
   if (v === "table") {
     renderTable();
+  } else if (v === "ego") {
+    if (typeof window.renderEgoGraph === "function") window.renderEgoGraph();
   } else if (v === "tree") {
     if (!treeState.built) {
       buildTreeScene();
@@ -2046,6 +2081,7 @@ tSvg.addEventListener("wheel", (e) => {
   // 1. Static Graph Export & Print
   function getActiveSvgEl() {
     if (state.view === "tree") return document.getElementById("treeSvg");
+    if (state.view === "ego") return document.getElementById("egoSvg");
     return document.getElementById("graphSvg");
   }
 
@@ -2080,7 +2116,7 @@ tSvg.addEventListener("wheel", (e) => {
   }
 
   document.getElementById("openExportBtn")?.addEventListener("click", () => {
-    const nameMap = { graph: "全景演绎图（水平分册）", tree: "公理生长树", table: "公理目录表（将导出全景图）" };
+    const nameMap = { graph: "全景演绎图（水平分册）", tree: "公理生长树", ego: "因果聚焦图（前后2跳+掌握度热力）", table: "公理目录表（将导出全景图）" };
     document.getElementById("exportViewName").textContent = nameMap[state.view] || "全景演绎图";
     document.getElementById("exportStatusMsg").classList.add("hidden");
     document.getElementById("exportModal").classList.remove("hidden");
@@ -2443,6 +2479,213 @@ tSvg.addEventListener("wheel", (e) => {
       logBox.textContent = `当前为静态演示模式（无本地后端）：${err.message}。请在本地运行 docker compose up -d 后即可上传 PDF/EPUB 自动执行 6 阶段流水线（含 Manim 与 Livebook）。`;
     }
   });
+})();
+</script>
+
+<script>
+// ============================================================================
+// k-system M4/M5 View #3: Local Causal Focus (因果聚焦图) + 0-5 Mastery Ledger
+// ============================================================================
+(function initEgoAndMastery() {
+  const MASTERY_KEY = "ksystem_mastery_v1";
+  const MASTERY_STYLE = [
+    { lv: 0, label: "0 未学", fill: "#FFFFFF", stroke: "#94A3B8", text: "#475569" },
+    { lv: 1, label: "1 听懂", fill: "#FFF1F2", stroke: "#E11D48", text: "#9F1239" },
+    { lv: 2, label: "2 当日自推", fill: "#FFFBEB", stroke: "#D97706", text: "#92400E" },
+    { lv: 3, label: "3 隔日复现", fill: "#EFF6FF", stroke: "#0D5EA6", text: "#1E40AF" },
+    { lv: 4, label: "4 跨天迁移", fill: "#ECFDF5", stroke: "#059669", text: "#065F46" },
+    { lv: 5, label: "5 融会贯通", fill: "#059669", stroke: "#047857", text: "#FFFFFF" }
+  ];
+
+  let masteryMap = {};
+  try {
+    const raw = localStorage.getItem(MASTERY_KEY);
+    if (raw) masteryMap = JSON.parse(raw);
+  } catch (_) {}
+
+  fetch("/api/mastery/math-1981-exp").then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return;
+    for (const [k, v] of Object.entries(d)) masteryMap[k] = v.level;
+    try { localStorage.setItem(MASTERY_KEY, JSON.stringify(masteryMap)); } catch (_) {}
+    if (state.view === "ego") window.renderEgoGraph();
+  }).catch(() => {});
+
+  let egoHops = 2;
+  let egoHeat = true;
+
+  window.getKpMastery = (id) => Number(masteryMap[String(id)] || 0);
+  window.setKpMastery = (id, lv) => {
+    masteryMap[String(id)] = lv;
+    try { localStorage.setItem(MASTERY_KEY, JSON.stringify(masteryMap)); } catch (_) {}
+    fetch(`/api/mastery/math-1981-exp/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ level: lv })
+    }).catch(() => {});
+    if (state.view === "ego") window.renderEgoGraph();
+  };
+
+  document.getElementById("viewEgoBtn")?.addEventListener("click", () => switchView("ego"));
+  document.getElementById("egoHeatToggle")?.addEventListener("change", (e) => {
+    egoHeat = e.target.checked;
+    window.renderEgoGraph();
+  });
+  document.getElementById("egoHopToggle")?.addEventListener("click", (e) => {
+    egoHops = egoHops === 2 ? 1 : 2;
+    e.target.textContent = `显示深度：${egoHops} 跳`;
+    window.renderEgoGraph();
+  });
+
+  window.renderEgoGraph = function renderEgoGraph() {
+    const svg = document.getElementById("egoSvg");
+    if (!svg) return;
+    svg.innerHTML = "";
+    const centerId = state.selectedId || 305;
+    const cn = NODE_MAP.get(centerId);
+    if (!cn) return;
+
+    const up1 = [...new Set(cn.p || [])];
+    const dn1 = [...new Set(cn.c || [])];
+    const up2Set = new Set();
+    const dn2Set = new Set();
+    if (egoHops >= 2) {
+      up1.forEach(pid => (NODE_MAP.get(pid)?.p || []).forEach(gp => { if (gp !== centerId && !up1.includes(gp)) up2Set.add(gp); }));
+      dn1.forEach(cid => (NODE_MAP.get(cid)?.c || []).forEach(gc => { if (gc !== centerId && !dn1.includes(gc)) dn2Set.add(gc); }));
+    }
+    const up2 = [...up2Set].slice(0, 10);
+    const dn2 = [...dn2Set].slice(0, 10);
+
+    document.getElementById("egoStatsPill").textContent =
+      `中心 KP ${cn.id} · 上游 ${up1.length}(+2跳 ${up2.length}) · 下游 ${dn1.length}(+2跳 ${dn2.length})`;
+
+    const rect = svg.getBoundingClientRect();
+    const W = Math.max(960, rect.width || 1060);
+    const H = Math.max(580, rect.height || 660);
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+    const cols = egoHops === 2
+      ? [
+          { title: "2 跳前置公理", ids: up2, x: W * 0.11, role: "up" },
+          { title: "1 跳直接依据（为什么）", ids: up1, x: W * 0.30, role: "up" },
+          { title: "当前锚定节点", ids: [centerId], x: W * 0.50, role: "center" },
+          { title: "1 跳直接推论（引出什么）", ids: dn1, x: W * 0.70, role: "down" },
+          { title: "2 跳衍生命题", ids: dn2, x: W * 0.89, role: "down" }
+        ]
+      : [
+          { title: "1 跳直接依据（为什么）", ids: up1, x: W * 0.22, role: "up" },
+          { title: "当前锚定节点", ids: [centerId], x: W * 0.50, role: "center" },
+          { title: "1 跳直接推论（引出什么）", ids: dn1, x: W * 0.78, role: "down" }
+        ];
+
+    const pos = new Map();
+    const gBg = svgElCreate("g");
+    const gEdges = svgElCreate("g");
+    const gNodes = svgElCreate("g");
+    svg.appendChild(gBg); svg.appendChild(gEdges); svg.appendChild(gNodes);
+
+    cols.forEach(col => {
+      const hdr = svgElCreate("text", { x: col.x, y: 28, "text-anchor": "middle", fill: "#64748B", "font-size": 11, "font-weight": 700 });
+      hdr.textContent = col.title;
+      gBg.appendChild(hdr);
+      const count = col.ids.length;
+      const topPad = 64, botPad = 64;
+      const usableH = H - topPad - botPad;
+      col.ids.forEach((id, idx) => {
+        const y = count === 1 ? H / 2 : topPad + (usableH * idx) / Math.max(1, count - 1);
+        pos.set(id, { x: col.x, y, role: col.role });
+      });
+    });
+
+    const tip = document.getElementById("egoTooltip");
+    function drawEdge(u, v, color, width) {
+      const p1 = pos.get(u), p2 = pos.get(v);
+      if (!p1 || !p2) return;
+      const midX = (p1.x + p2.x) / 2;
+      const d = `M ${p1.x} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x} ${p2.y}`;
+      const path = svgElCreate("path", { d, fill: "none", stroke: color, "stroke-width": width, opacity: 0.78 });
+      path.style.cursor = "pointer";
+      path.addEventListener("mousemove", ev => {
+        const fn = NODE_MAP.get(u), tn = NODE_MAP.get(v);
+        tip.innerHTML = `<div class="font-bold text-sky-300 mb-1">#${u} → #${v}</div><div class="text-slate-200 mb-1">${fn?.t} → ${tn?.t}</div><div class="text-amber-200 border-t border-slate-700 pt-1">${getWhy(u, v)}</div>`;
+        tip.classList.remove("hidden");
+        tip.style.left = Math.min(window.innerWidth - 310, ev.clientX + 12) + "px";
+        tip.style.top = Math.min(window.innerHeight - 120, ev.clientY + 12) + "px";
+      });
+      path.addEventListener("mouseleave", () => tip.classList.add("hidden"));
+      gEdges.appendChild(path);
+    }
+
+    up1.forEach(pid => drawEdge(pid, centerId, "#0D5EA6", 2.4));
+    dn1.forEach(cid => drawEdge(centerId, cid, "#059669", 2.4));
+    if (egoHops >= 2) {
+      up1.forEach(pid => (NODE_MAP.get(pid)?.p || []).forEach(gp => { if (pos.has(gp)) drawEdge(gp, pid, "#93C5FD", 1.4); }));
+      dn1.forEach(cid => (NODE_MAP.get(cid)?.c || []).forEach(gc => { if (pos.has(gc)) drawEdge(cid, gc, "#6EE7B7", 1.4); }));
+    }
+
+    for (const [id, p] of pos.entries()) {
+      const n = NODE_MAP.get(id);
+      const isCenter = id === centerId;
+      const nw = isCenter ? 196 : 152;
+      const nh = isCenter ? 64 : 44;
+      const lv = window.getKpMastery(id);
+      const ms = MASTERY_STYLE[lv] || MASTERY_STYLE[0];
+      const fill = egoHeat ? ms.fill : (isCenter ? "#FFFBEB" : "#FFFFFF");
+      const stroke = isCenter ? "#F59E0B" : (egoHeat ? ms.stroke : (p.role === "up" ? "#0D5EA6" : "#059669"));
+      const textCol = egoHeat && lv === 5 ? "#FFFFFF" : "#0F172A";
+
+      const g = svgElCreate("g", { transform: `translate(${p.x}, ${p.y})`, class: "cursor-pointer" });
+      const box = svgElCreate("rect", {
+        x: -nw / 2, y: -nh / 2, width: nw, height: nh, rx: isCenter ? 12 : 8,
+        fill, stroke, "stroke-width": isCenter ? 3.2 : 1.8
+      });
+      const b1 = svgElCreate("text", { x: -nw / 2 + 10, y: isCenter ? -10 : -6, fill: egoHeat && lv === 5 ? "#D1FAE5" : stroke, "font-size": 9.5, "font-weight": 700 });
+      b1.textContent = `KP ${n.id} · ${n.vn} · L${lv}/5`;
+      const t1 = svgElCreate("text", { x: -nw / 2 + 10, y: isCenter ? 10 : 11, fill: textCol, "font-size": isCenter ? 11.5 : 10, "font-weight": 700 });
+      t1.textContent = n.t.length > (isCenter ? 14 : 11) ? n.t.slice(0, isCenter ? 14 : 11) + "…" : n.t;
+      g.appendChild(box); g.appendChild(b1); g.appendChild(t1);
+      if (isCenter) {
+        const sub = svgElCreate("text", { x: -nw / 2 + 10, y: 24, fill: egoHeat && lv === 5 ? "#ECFDF5" : "#64748B", "font-size": 9 });
+        sub.textContent = "点周边节点聚焦 · 右侧可打分 0–5 掌握度";
+        g.appendChild(sub);
+      }
+      g.addEventListener("click", () => {
+        state.selectedId = id;
+        if (!state.trail.includes(id)) state.trail.push(id);
+        updateVisuals();
+      });
+      gNodes.appendChild(g);
+    }
+  };
+
+  const origRender = window.renderInspector || renderInspector;
+  if (typeof origRender === "function") {
+    window.renderInspector = function wrappedRenderInspector() {
+      origRender();
+      if (!state.selectedId) return;
+      const body = document.getElementById("inspectorBody");
+      const btnRow = body?.querySelector("#focusNodeBtn")?.parentElement;
+      if (!btnRow || body.querySelector("#masteryBarWrap")) return;
+      const curLv = window.getKpMastery(state.selectedId);
+      const wrap = document.createElement("div");
+      wrap.id = "masteryBarWrap";
+      wrap.className = "mt-2 p-2 rounded-md bg-slate-50 border border-slate-200";
+      wrap.innerHTML = `
+        <div class="flex items-center justify-between text-[10.5px] text-slate-600 mb-1">
+          <span class="font-semibold">掌握度账本（当日上限 2/5）</span>
+          <span class="font-bold text-emerald-700">${MASTERY_STYLE[curLv].label}</span>
+        </div>
+        <div class="grid grid-cols-6 gap-1">
+          ${MASTERY_STYLE.map(m => `<button data-set-mastery="${m.lv}" class="py-0.5 rounded text-[10px] font-bold border transition ${curLv === m.lv ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">${m.lv}</button>`).join("")}
+        </div>`;
+      btnRow.insertAdjacentElement("afterend", wrap);
+      wrap.querySelectorAll("[data-set-mastery]").forEach(b => {
+        b.addEventListener("click", () => {
+          window.setKpMastery(state.selectedId, Number(b.getAttribute("data-set-mastery")));
+          wrappedRenderInspector();
+        });
+      });
+    };
+  }
 })();
 </script>
 </body>
