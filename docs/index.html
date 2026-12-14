@@ -34,6 +34,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>body, button, input, select, textarea, code, pre { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", monospace !important; }</style>
+  <style>
+    @media print {
+      header, aside, #panoModal, #exportModal, #examModal, #aiSettingsModal, #ingestModal, #treeToolbar, .no-print { display: none !important; }
+      body, main, #graphPane, #treePane { height: auto !important; overflow: visible !important; }
+      svg { width: 100vw !important; height: 95vh !important; }
+    }
+  </style>
 </head>
 <body class="h-screen w-screen flex flex-col">
 
@@ -70,6 +77,10 @@
     <button id="openPanoBtn" class="px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-500 hover:bg-amber-600 text-white shadow-sm flex items-center gap-1 transition">
       <span>▶</span><span>四大转折串讲片</span>
     </button>
+    <button id="openExportBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition" title="导出静态图谱 SVG/PNG 或打印 PDF">导出/打印</button>
+    <button id="openExamBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition" title="一键组卷导出 Word (.docx)">一键出试卷</button>
+    <button id="openIngestBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 transition" title="导入 PDF/EPUB 自动走全流程（含 Manim）">导入书本</button>
+    <button id="openAiSetBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 transition" title="配置 AI 模型与 /阿基米德 对话参数">⚙ AI设置</button>
     <div class="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
       <button id="viewGraphBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded bg-[#0D5EA6] text-white">全景演绎图</button>
       <button id="viewTreeBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded text-slate-600 hover:text-slate-900">公理生长树</button>
@@ -226,11 +237,12 @@
       </div>
       <button id="expandInspBtn" class="text-[11px] px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 shrink-0">加宽阅读</button>
     </div>
-    <div class="grid grid-cols-4 border-b border-slate-200 bg-white text-[11px] font-semibold shrink-0">
+    <div class="grid grid-cols-5 border-b border-slate-200 bg-white text-[10.5px] font-semibold shrink-0">
       <button id="tabRelBtn" class="py-2 text-center border-b-2 border-[#0D5EA6] text-[#0D5EA6] bg-sky-50/50">演绎关系</button>
       <button id="tabBookBtn" class="py-2 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">教材内容</button>
-      <button id="tabProbBtn" class="py-2 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">例题与习题</button>
+      <button id="tabProbBtn" class="py-2 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">例题习题</button>
       <button id="tabVidBtn" class="py-2 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">精讲视频</button>
+      <button id="tabAiBtn" class="py-2 text-center border-b-2 border-transparent text-slate-500 hover:text-slate-800">阿基米德AI</button>
     </div>
     <div id="inspectorBody" class="flex-1 overflow-y-auto scroll-thin p-4 space-y-3.5 text-xs"></div>
   </aside>
@@ -645,7 +657,7 @@ function copyTextFallback(text, btnEl) {
 }
 
 function updateTabButtons() {
-  const map = { rel: "tabRelBtn", book: "tabBookBtn", prob: "tabProbBtn", vid: "tabVidBtn" };
+  const map = { rel: "tabRelBtn", book: "tabBookBtn", prob: "tabProbBtn", vid: "tabVidBtn", ai: "tabAiBtn" };
   for (const [k, id] of Object.entries(map)) {
     const el = document.getElementById(id);
     if (!el) continue;
@@ -687,7 +699,9 @@ function renderInspector() {
       </div>
     </div>`;
 
-  if (state.inspTab === "book") {
+  if (state.inspTab === "ai") {
+    renderAiTab(body, headerHtml, n, anc, desc);
+  } else if (state.inspTab === "book") {
     const contentHtml = KP_BODIES[String(n.id)] || '<div class="text-slate-400">暂无正文摘要。</div>';
     body.innerHTML = `
       ${headerHtml}
@@ -1799,6 +1813,637 @@ tSvg.addEventListener("wheel", (e) => {
   updateTreeTransform();
 }, { passive: false });
 
+</script>
+
+<!-- Export & Print Modal -->
+<div id="exportModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+    <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+      <div class="font-bold text-sm">k 点静态图谱导出与打印</div>
+      <button data-close-modal="exportModal" class="text-slate-300 hover:text-white text-sm">✕</button>
+    </div>
+    <div class="p-4 space-y-3 text-xs text-slate-700">
+      <div class="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+        当前活跃视图：<b id="exportViewName" class="text-[#0D5EA6]">全景演绎图</b>（自动导出当前视图及高亮公理链）
+      </div>
+      <div class="grid grid-cols-1 gap-2">
+        <button id="doExportSvgBtn" class="w-full py-2 px-3 rounded-lg bg-[#0D5EA6] hover:bg-sky-800 text-white font-semibold text-left flex items-center justify-between">
+          <span>导出无损矢量图（.svg）</span><span class="text-[10px] opacity-80">无限放大 · 含 JetBrains Mono</span>
+        </button>
+        <button id="doExportPngBtn" class="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-left flex items-center justify-between">
+          <span>导出高清位图（2x .png）</span><span class="text-[10px] opacity-80">适合平板标注 / 汇报</span>
+        </button>
+        <button id="doPrintGraphBtn" class="w-full py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-left flex items-center justify-between">
+          <span>直接打印 / 另存为 A4-A3 矢量 PDF</span><span class="text-[10px] text-slate-500">自动隐藏工具栏</span>
+        </button>
+      </div>
+      <div id="exportStatusMsg" class="text-[11px] text-emerald-700 hidden"></div>
+    </div>
+  </div>
+</div>
+
+<!-- One-Click Exam (.docx) Modal -->
+<div id="examModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+    <div class="px-4 py-3 bg-emerald-800 text-white flex items-center justify-between">
+      <div class="font-bold text-sm">一键出试卷（导出 Word .docx）</div>
+      <button data-close-modal="examModal" class="text-emerald-200 hover:text-white text-sm">✕</button>
+    </div>
+    <div class="p-4 space-y-3 text-xs text-slate-700">
+      <div>
+        <label class="block font-semibold mb-1">试卷标题</label>
+        <input id="examTitleInput" type="text" value="《中学数学实验教材》公理溯源专项测试卷" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+      </div>
+      <div>
+        <label class="block font-semibold mb-1">选题范围</label>
+        <select id="examScopeSelect" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white">
+          <option value="single">仅当前选中 k 点</option>
+          <option value="chain" selected>当前 k 点 + 直接上游公理链（推荐）</option>
+          <option value="chapter">当前 k 点所在整章全部知识点</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold mb-1">例题数量上限</label>
+          <input id="examMaxEx" type="number" min="0" max="30" value="3" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">习题数量上限</label>
+          <input id="examMaxPr" type="number" min="0" max="50" value="8" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+        </div>
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input id="examIncludeSol" type="checkbox" class="rounded border-slate-300" />
+        <span>生成教师解析卷（附原书例题解答思路与 k 点溯源）</span>
+      </label>
+      <div id="examPreviewMeta" class="p-2 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-600"></div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button data-close-modal="examModal" class="px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50">取消</button>
+        <button id="doGenerateExamBtn" class="px-4 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">生成并下载试卷</button>
+      </div>
+      <div id="examStatusMsg" class="text-[11px] text-emerald-700 hidden"></div>
+    </div>
+  </div>
+</div>
+
+<!-- AI Model Settings Modal -->
+<div id="aiSettingsModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+    <div class="px-4 py-3 bg-[#0D5EA6] text-white flex items-center justify-between">
+      <div class="font-bold text-sm">⚙ AI 多模型设置中心（支持单点对话与 /阿基米德）</div>
+      <button data-close-modal="aiSettingsModal" class="text-sky-200 hover:text-white text-sm">✕</button>
+    </div>
+    <div class="p-4 space-y-3 text-xs text-slate-700">
+      <div>
+        <label class="block font-semibold mb-1">快速预设 Provider</label>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button type="button" data-ai-preset="openai" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">OpenAI</button>
+          <button type="button" data-ai-preset="gemini" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">Gemini</button>
+          <button type="button" data-ai-preset="deepseek" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">DeepSeek</button>
+          <button type="button" data-ai-preset="ollama" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">本地 Ollama</button>
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold mb-1">OpenAI-Compatible Base URL</label>
+        <input id="aiBaseUrlInput" type="text" placeholder="https://api.openai.com/v1" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold mb-1">模型名称 (Model ID)</label>
+          <input id="aiModelIdInput" type="text" placeholder="gpt-4o-mini / gemini-2.5-flash" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">用途槽位</label>
+          <select id="aiSlotSelect" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white">
+            <option value="archimedes">阿基米德深度追问</option>
+            <option value="chat">日常单点答疑</option>
+            <option value="pipeline">PDF/EPUB 解析流水线</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold mb-1">API Key（仅存本机浏览器 / 本地 Docker 数据库）</label>
+        <input id="aiApiKeyInput" type="password" placeholder="sk-... 或本地 Ollama 留空" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+      </div>
+      <div class="flex items-center justify-between pt-1">
+        <button id="testAiConnBtn" class="px-3 py-1.5 rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 font-medium">测试连通性</button>
+        <div class="flex gap-2">
+          <button data-close-modal="aiSettingsModal" class="px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50">关闭</button>
+          <button id="saveAiSettingsBtn" class="px-4 py-1.5 rounded-md bg-[#0D5EA6] hover:bg-sky-800 text-white font-semibold">保存配置</button>
+        </div>
+      </div>
+      <div id="aiSetStatusMsg" class="text-[11px] hidden"></div>
+    </div>
+  </div>
+</div>
+
+<!-- PDF/EPUB Ingest Pipeline Modal -->
+<div id="ingestModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden">
+    <div class="px-4 py-3 bg-violet-900 text-white flex items-center justify-between">
+      <div class="font-bold text-sm">📥 导入 PDF / EPUB 自动化流水线（含 Manim & Livebook）</div>
+      <button data-close-modal="ingestModal" class="text-violet-200 hover:text-white text-sm">✕</button>
+    </div>
+    <div class="p-4 space-y-3 text-xs text-slate-700">
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold mb-1">选择电子书（.pdf / .epub）</label>
+          <input id="ingestFileInput" type="file" accept=".pdf,.epub" class="w-full text-[11px] border border-slate-300 rounded-md p-1" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">新学科标识 (slug)</label>
+          <input id="ingestSlugInput" type="text" value="physics-exp-v1" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+        </div>
+      </div>
+      <button id="startIngestBtn" class="w-full py-2 rounded-lg bg-violet-700 hover:bg-violet-800 text-white font-semibold">上传并启动 6 阶段自动化流程</button>
+      <div class="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-800">流水线实时进度</span>
+          <span id="ingestPctBadge" class="px-2 py-0.5 rounded bg-violet-100 text-violet-800 font-bold">待命 0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+          <div id="ingestProgressBar" class="h-full bg-violet-600 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <ol id="ingestStageList" class="space-y-1 text-[11px] text-slate-600">
+          <li>1. 原书解析与分节切分（PDF/EPUB + OCR）</li>
+          <li>2. k 点原子化抽取与红/白自测正文提炼</li>
+          <li>3. 公理演绎建图（水平分册 + 公理生长树 + 边原因）</li>
+          <li>4. 全量原书例题与习题抽取挂接</li>
+          <li>5. Manim 精讲视频自动化流水线（脚本→TTS→渲染→质检）</li>
+          <li>6. Livebook 交互活页挂载（借鉴 derekfuture/livebook）</li>
+        </ol>
+        <div id="ingestLogBox" class="max-h-28 overflow-y-auto bg-slate-900 text-emerald-300 p-2 rounded text-[10.5px] font-mono">等待上传书籍文件（需在 Docker 本地后端模式下运行完整解析与 Manim 渲染）...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// k-system M2/M3/M4 Modules: Static Export/Print, One-Click .docx Exam,
+// Multi-Model AI Settings, Authentic /阿基米德 Socratic Chat, PDF/EPUB Pipeline
+// ============================================================================
+(function initKSystemModules() {
+  const KS_AI_STORAGE_KEY = "ksystem_ai_config_v1";
+  const KS_CHAT_STORAGE_KEY = "ksystem_chat_store_v1";
+  const AI_PRESETS = {
+    openai: { provider: "openai", base_url: "https://api.openai.com/v1", model_id: "gpt-4o-mini" },
+    gemini: { provider: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model_id: "gemini-2.5-flash" },
+    deepseek: { provider: "deepseek", base_url: "https://api.deepseek.com/v1", model_id: "deepseek-chat" },
+    ollama: { provider: "ollama", base_url: "http://localhost:11434/v1", model_id: "qwen2.5:14b" }
+  };
+
+  let ksAiConfig = { provider: "gemini", base_url: AI_PRESETS.gemini.base_url, model_id: AI_PRESETS.gemini.model_id, api_key: "", slot: "archimedes" };
+  try {
+    const saved = localStorage.getItem(KS_AI_STORAGE_KEY);
+    if (saved) ksAiConfig = Object.assign(ksAiConfig, JSON.parse(saved));
+  } catch (_) {}
+
+  let ksChatStore = {};
+  try {
+    const saved = localStorage.getItem(KS_CHAT_STORAGE_KEY);
+    if (saved) ksChatStore = JSON.parse(saved);
+  } catch (_) {}
+
+  let ksAiMode = "archimedes"; // "archimedes" | "normal"
+  let ksAiBusy = false;
+
+  function saveChatStore() {
+    try { localStorage.setItem(KS_CHAT_STORAGE_KEY, JSON.stringify(ksChatStore)); } catch (_) {}
+  }
+
+  function getChatKey(kpId, mode) { return `${kpId}:${mode}`; }
+
+  function stripHtmlPlain(s) {
+    return String(s || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 900);
+  }
+
+  function buildArchimedesPromptLocal(n) {
+    const ups = (n.p || []).map(id => `KP${id}《${NODE_MAP.get(id)?.t || id}》`).join("；") || "无（原始公理）";
+    const downs = (n.c || []).map(id => `KP${id}《${NODE_MAP.get(id)?.t || id}》`).join("；") || "终端应用命题";
+    const excerpt = stripHtmlPlain(KP_BODIES[String(n.id)] || "");
+    if (ksAiMode === "normal") {
+      return `你是 k-system 的单点学科助教。当前知识点：KP ${n.id}《${n.t}》（${n.vn} · ${n.ch}）。\n上游公理依据：${ups}\n下游衍生推论：${downs}\n教材核心提炼：${excerpt}\n请用清晰严谨直观的中文解答用户问题。`;
+    }
+    return [
+      `你是 k-system 的 /阿基米德 深度提问导师（改造自 /grill-me）。`,
+      `当前锚定知识点：KP ${n.id}《${n.t}》（${n.vn} · ${n.ch}）。`,
+      `真实上游公理依据：${ups}`,
+      `真实下游推论方向：${downs}`,
+      `教材参考（仅内部把握边界，绝不可首轮背诵剧透）：${excerpt}`,
+      `核心纪律：1) 首轮零黑话零公式，从日常/物理/几何直观画面起问；2) 每轮严格只问 1 个核心问题；3) 最小脚手架，绝不替用户迈出最难一步；4) 同一节点连续 2 次卡壳立即熔断，给 1 句半步线索 + 2-3 个无剧透互斥选项；5) 反口号反敷衍，用反例追问；6) 顶行标注 [分支 X/5 · 阶段名]（1支点直觉/2核心机制/3极限逼近/4反例归谬/5无提示迁移）；7) 响应口令：降维、给选项、硬核模式、结束/总结（输出阿基米德支点卡片）。`
+    ].join("\n");
+  }
+
+  // Wire close buttons for all modals
+  document.querySelectorAll("[data-close-modal]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const mid = btn.getAttribute("data-close-modal");
+      document.getElementById(mid)?.classList.add("hidden");
+    });
+  });
+
+  // 1. Static Graph Export & Print
+  function getActiveSvgEl() {
+    if (state.view === "tree") return document.getElementById("treeSvg");
+    return document.getElementById("graphSvg");
+  }
+
+  function serializeSvgWithFont(svgEl) {
+    const clone = svgEl.cloneNode(true);
+    const rect = svgEl.getBoundingClientRect();
+    const w = Math.max(1200, Math.round(rect.width || 1440));
+    const h = Math.max(760, Math.round(rect.height || 900));
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(w));
+    clone.setAttribute("height", String(h));
+    const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
+    styleEl.textContent = `text { font-family: "JetBrains Mono", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", monospace; }`;
+    clone.insertBefore(styleEl, clone.firstChild);
+    const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    bg.setAttribute("width", "100%");
+    bg.setAttribute("height", "100%");
+    bg.setAttribute("fill", "#F8FAFC");
+    clone.insertBefore(bg, styleEl.nextSibling);
+    return { svgStr: new XMLSerializer().serializeToString(clone), w, h };
+  }
+
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  document.getElementById("openExportBtn")?.addEventListener("click", () => {
+    const nameMap = { graph: "全景演绎图（水平分册）", tree: "公理生长树", table: "公理目录表（将导出全景图）" };
+    document.getElementById("exportViewName").textContent = nameMap[state.view] || "全景演绎图";
+    document.getElementById("exportStatusMsg").classList.add("hidden");
+    document.getElementById("exportModal").classList.remove("hidden");
+  });
+
+  document.getElementById("doExportSvgBtn")?.addEventListener("click", () => {
+    const svgEl = getActiveSvgEl();
+    if (!svgEl) return;
+    const { svgStr } = serializeSvgWithFont(svgEl);
+    triggerDownload(new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" }), `k-system-${state.view}-kp${state.selectedId || 'all'}.svg`);
+    const st = document.getElementById("exportStatusMsg");
+    st.textContent = "✓ 已导出无损矢量 SVG 文件。";
+    st.classList.remove("hidden");
+  });
+
+  document.getElementById("doExportPngBtn")?.addEventListener("click", () => {
+    const svgEl = getActiveSvgEl();
+    if (!svgEl) return;
+    const { svgStr, w, h } = serializeSvgWithFont(svgEl);
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = w * scale;
+    canvas.height = h * scale;
+    const ctx = canvas.getContext("2d");
+    const img = new Image();
+    const svgBlob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    img.onload = () => {
+      ctx.fillStyle = "#F8FAFC";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(blob => {
+        if (blob) triggerDownload(blob, `k-system-${state.view}-kp${state.selectedId || 'all'}-2x.png`);
+        const st = document.getElementById("exportStatusMsg");
+        st.textContent = "✓ 已导出 2x 高清 PNG 图片。";
+        st.classList.remove("hidden");
+      }, "image/png");
+    };
+    img.src = url;
+  });
+
+  document.getElementById("doPrintGraphBtn")?.addEventListener("click", () => {
+    document.getElementById("exportModal").classList.add("hidden");
+    setTimeout(() => window.print(), 120);
+  });
+
+  // 2. One-Click Exam (.docx via backend, graceful .doc Word fallback on static GitHub Pages)
+  function collectExamKps() {
+    const sel = state.selectedId || 305;
+    const n = NODE_MAP.get(sel);
+    const scope = document.getElementById("examScopeSelect").value;
+    if (!n) return [305];
+    if (scope === "single") return [n.id];
+    if (scope === "chapter") return NODES.filter(x => x.v === n.v && x.ch === n.ch).map(x => x.id);
+    const { anc } = getLineage(n.id);
+    return [...new Set([...n.p, n.id])].sort((a, b) => a - b);
+  }
+
+  function refreshExamMeta() {
+    const kps = collectExamKps();
+    const names = kps.slice(0, 6).map(id => `#${id} ${NODE_MAP.get(id)?.t || ''}`).join("、");
+    document.getElementById("examPreviewMeta").textContent =
+      `已选 ${kps.length} 个知识点：${names}${kps.length > 6 ? ' 等...' : ''}`;
+  }
+
+  document.getElementById("openExamBtn")?.addEventListener("click", () => {
+    document.getElementById("examStatusMsg").classList.add("hidden");
+    refreshExamMeta();
+    document.getElementById("examModal").classList.remove("hidden");
+  });
+  document.getElementById("examScopeSelect")?.addEventListener("change", refreshExamMeta);
+
+  document.getElementById("doGenerateExamBtn")?.addEventListener("click", async () => {
+    const title = document.getElementById("examTitleInput").value.trim() || "k-system 专项测试卷";
+    const kpNums = collectExamKps();
+    const maxEx = Number(document.getElementById("examMaxEx").value) || 0;
+    const maxPr = Number(document.getElementById("examMaxPr").value) || 0;
+    const includeSol = document.getElementById("examIncludeSol").checked;
+    const st = document.getElementById("examStatusMsg");
+    st.textContent = "正在生成试卷...";
+    st.classList.remove("hidden");
+
+    // Try Docker FastAPI backend native .docx first
+    try {
+      const resp = await fetch("/api/exams/export-docx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject_slug: "math-1981-exp", title, kp_nums: kpNums, max_examples: maxEx, max_exercises: maxPr, include_solutions: includeSol })
+      });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        triggerDownload(blob, `${title}.docx`);
+        st.textContent = "✓ 已通过本地后端生成原生 .docx 试卷并下载！";
+        return;
+      }
+    } catch (_) {}
+
+    // Static GitHub Pages fallback: generate clean Word-compatible .doc directly in browser
+    const secIds = new Set();
+    kpNums.forEach(id => (KP_VIDEO_MAP[String(id)] || []).forEach(sid => secIds.add(sid)));
+    const exs = [], prs = [];
+    for (const sid of secIds) {
+      const so = SEC_PROBLEMS[String(sid)];
+      if (!so) continue;
+      for (const e of (so.ex || [])) if (exs.length < maxEx) exs.push(e);
+      for (const p of (so.pr || [])) if (prs.length < maxPr) prs.push(p);
+    }
+    const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const wordHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:"JetBrains Mono","SimSun",serif;line-height:1.7}h1{text-align:center}h2{border-bottom:1px solid #333;padding-bottom:4px}.sol{color:#334155;margin-left:18px;font-size:12px}</style></head><body><h1>${esc(title)}</h1><p>考察知识点：${kpNums.map(id => `KP${id} ${esc(NODE_MAP.get(id)?.t)}`).join("、")}</p><p>姓名：____________  班级：____________  得分：____________</p>${exs.length ? `<h2>一、典型例题精练</h2>` + exs.map((e, i) => `<p>${i+1}. [${esc(e.id)}] ${esc(e.q)}</p>${includeSol && e.sol ? `<p class="sol">【参考思路】${esc(e.sol)}</p>` : ''}`).join('') : ''}${prs.length ? `<h2>二、原书习题检测</h2>` + prs.map((p, i) => `<p>${i+1}. [${esc(p.g || '习题')}] ${esc(p.q)}</p>`).join('') : ''}</body></html>`;
+    triggerDownload(new Blob([wordHtml], { type: "application/msword;charset=utf-8" }), `${title}.doc`);
+    st.textContent = "✓ 当前为静态演示模式，已导出 Word 兼容版 .doc（Docker 本地部署模式自动导出原生 .docx）。";
+  });
+
+  // 3. AI Model Settings Modal
+  function populateAiModal() {
+    document.getElementById("aiBaseUrlInput").value = ksAiConfig.base_url || "";
+    document.getElementById("aiModelIdInput").value = ksAiConfig.model_id || "";
+    document.getElementById("aiApiKeyInput").value = ksAiConfig.api_key || "";
+    document.getElementById("aiSlotSelect").value = ksAiConfig.slot || "archimedes";
+  }
+
+  document.getElementById("openAiSetBtn")?.addEventListener("click", () => {
+    populateAiModal();
+    document.getElementById("aiSetStatusMsg").classList.add("hidden");
+    document.getElementById("aiSettingsModal").classList.remove("hidden");
+  });
+
+  document.querySelectorAll("[data-ai-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = AI_PRESETS[btn.getAttribute("data-ai-preset")];
+      if (!p) return;
+      document.getElementById("aiBaseUrlInput").value = p.base_url;
+      document.getElementById("aiModelIdInput").value = p.model_id;
+      ksAiConfig.provider = p.provider;
+    });
+  });
+
+  document.getElementById("saveAiSettingsBtn")?.addEventListener("click", async () => {
+    ksAiConfig.base_url = document.getElementById("aiBaseUrlInput").value.trim().replace(/\/+$/, "");
+    ksAiConfig.model_id = document.getElementById("aiModelIdInput").value.trim();
+    ksAiConfig.api_key = document.getElementById("aiApiKeyInput").value.trim();
+    ksAiConfig.slot = document.getElementById("aiSlotSelect").value;
+    try { localStorage.setItem(KS_AI_STORAGE_KEY, JSON.stringify(ksAiConfig)); } catch (_) {}
+    const st = document.getElementById("aiSetStatusMsg");
+    st.className = "text-[11px] text-emerald-700";
+    st.textContent = "✓ 已保存到浏览器本地配置。";
+    try {
+      const r = await fetch("/api/ai/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: `${ksAiConfig.provider}-${ksAiConfig.slot}`, provider: ksAiConfig.provider || "custom", base_url: ksAiConfig.base_url, model_id: ksAiConfig.model_id, api_key: ksAiConfig.api_key, slot: ksAiConfig.slot, is_default: true })
+      });
+      if (r.ok) st.textContent = "✓ 已同步保存至本地浏览器与 Docker 后端数据库！";
+    } catch (_) {}
+    st.classList.remove("hidden");
+  });
+
+  document.getElementById("testAiConnBtn")?.addEventListener("click", async () => {
+    const baseUrl = document.getElementById("aiBaseUrlInput").value.trim().replace(/\/+$/, "");
+    const modelId = document.getElementById("aiModelIdInput").value.trim();
+    const apiKey = document.getElementById("aiApiKeyInput").value.trim();
+    const st = document.getElementById("aiSetStatusMsg");
+    st.className = "text-[11px] text-sky-700";
+    st.textContent = "正在测试模型连通性...";
+    st.classList.remove("hidden");
+    try {
+      const r = await fetch("/api/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ base_url: baseUrl, api_key: apiKey, model_id: modelId })
+      });
+      if (r.ok) {
+        const d = await r.json();
+        st.className = "text-[11px] text-emerald-700";
+        st.textContent = `✓ 后端连通测试成功：${d.reply}`;
+        return;
+      }
+      throw new Error("backend_unavailable");
+    } catch (_) {
+      try {
+        const r2 = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: Object.assign({ "Content-Type": "application/json" }, apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+          body: JSON.stringify({ model: modelId, messages: [{ role: "user", content: "Reply OK only." }], max_tokens: 10 })
+        });
+        if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
+        st.className = "text-[11px] text-emerald-700";
+        st.textContent = "✓ 浏览器直连模型端点测试成功！";
+      } catch (err) {
+        st.className = "text-[11px] text-rose-600";
+        st.textContent = `✗ 连通失败（${err.message}）。建议通过 Docker 本地后端代理以规避浏览器 CORS 限制。`;
+      }
+    }
+  });
+
+  // 4. Right Inspector Tab: `🤖 阿基米德AI`
+  document.getElementById("tabAiBtn")?.addEventListener("click", () => {
+    state.inspTab = "ai";
+    renderInspector();
+  });
+
+  window.renderAiTab = function renderAiTab(body, headerHtml, n, anc, desc) {
+    const key = getChatKey(n.id, ksAiMode);
+    const msgs = ksChatStore[key] || [];
+    const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+
+    const msgHtml = msgs.length
+      ? msgs.map(m => `
+          <div class="p-2.5 rounded-lg leading-relaxed ${m.role === 'user' ? 'bg-sky-600 text-white ml-6' : 'bg-slate-100 text-slate-800 mr-4 border border-slate-200'}">
+            <div class="text-[10px] font-bold opacity-75 mb-0.5">${m.role === 'user' ? '你' : (ksAiMode === 'archimedes' ? '🏛 /阿基米德' : '🤖 学科助教')}</div>
+            <div class="text-[11.5px]">${esc(m.content)}</div>
+          </div>
+        `).join("")
+      : `<div class="p-3 rounded-lg bg-amber-50/80 border border-amber-200 text-amber-950 text-[11px] leading-relaxed">
+          ${ksAiMode === "archimedes"
+            ? `<b>🏛 /阿基米德 深度拷问模式已就绪</b>：已自动注入 <b>KP ${n.id}《${n.t}》</b> 的 ${n.p.length} 条上游公理与 ${n.c.length} 条下游推论。点击下方「开始阿基米德拷问」，将从<b>零黑话日常原型</b>起步，每轮单问，沿 5 枝概念树逼出底层机制与失效边界。`
+            : `<b>💬 单点上下文答疑</b>：已注入 KP ${n.id} 教材正文与公理链，直接输入你的问题即可。`}
+        </div>`;
+
+    body.innerHTML = `
+      ${headerHtml}
+      <div class="flex items-center justify-between gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200">
+        <button id="aiModeArchBtn" class="flex-1 py-1 rounded-md text-[11px] font-semibold transition ${ksAiMode === 'archimedes' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏛 /阿基米德 拷问</button>
+        <button id="aiModeNormBtn" class="flex-1 py-1 rounded-md text-[11px] font-semibold transition ${ksAiMode === 'normal' ? 'bg-[#0D5EA6] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">💬 单点答疑</button>
+      </div>
+      <div class="flex items-center justify-between text-[10.5px] text-slate-500">
+        <span>当前模型：<b class="text-slate-700">${ksAiConfig.model_id || '未配置'}</b></span>
+        <div class="flex gap-2">
+          <button id="copyArchPromptBtn" class="text-sky-700 hover:underline">复制提示词</button>
+          <button id="clearAiChatBtn" class="text-rose-600 hover:underline">清空对话</button>
+        </div>
+      </div>
+      <div id="aiChatMessages" class="space-y-2 max-h-72 overflow-y-auto pr-1">${msgHtml}</div>
+      ${ksAiMode === "archimedes" ? `
+      <div class="flex flex-wrap gap-1">
+        <button data-ai-quick="/阿基米德 请从分支1开始拷问我 KP ${n.id}《${n.t}》" class="px-2 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10.5px] font-semibold">▶ 开始拷问</button>
+        <button data-ai-quick="降维" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px]">降维</button>
+        <button data-ai-quick="给选项" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px]">给选项</button>
+        <button data-ai-quick="硬核模式" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px]">硬核模式</button>
+        <button data-ai-quick="总结" class="px-2 py-0.5 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10.5px]">输出支点卡</button>
+      </div>` : ''}
+      <div class="flex gap-1.5 pt-1">
+        <input id="aiChatInput" type="text" placeholder="${ksAiMode === 'archimedes' ? '输入你的直觉回答或口令（降维/给选项/总结）...' : '针对当前 k 点向 AI 提问...'}" class="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-sky-500" />
+        <button id="aiChatSendBtn" class="px-3 py-1.5 rounded-md bg-[#0D5EA6] hover:bg-sky-800 text-white font-semibold shrink-0">${ksAiBusy ? '思考中...' : '发送'}</button>
+      </div>
+    `;
+
+    document.getElementById("aiModeArchBtn")?.addEventListener("click", () => { ksAiMode = "archimedes"; renderInspector(); });
+    document.getElementById("aiModeNormBtn")?.addEventListener("click", () => { ksAiMode = "normal"; renderInspector(); });
+    document.getElementById("clearAiChatBtn")?.addEventListener("click", () => {
+      delete ksChatStore[key]; saveChatStore(); renderInspector();
+    });
+    document.getElementById("copyArchPromptBtn")?.addEventListener("click", (e) => {
+      copyTextFallback(buildArchimedesPromptLocal(n), e.target, "✓ 已复制");
+    });
+
+    async function sendAiMsg(text) {
+      const clean = (text || "").trim();
+      if (!clean || ksAiBusy) return;
+      ksAiBusy = true;
+      if (!ksChatStore[key]) ksChatStore[key] = [];
+      const historyBefore = ksChatStore[key].slice(-14);
+      ksChatStore[key].push({ role: "user", content: clean });
+      saveChatStore();
+      renderInspector();
+
+      let replyText = "";
+      try {
+        const r = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            subject_slug: "math-1981-exp", kp_num: n.id, mode: ksAiMode,
+            message: clean, history: historyBefore,
+            base_url: ksAiConfig.base_url, api_key: ksAiConfig.api_key, model_id: ksAiConfig.model_id
+          })
+        });
+        if (r.ok) {
+          replyText = (await r.json()).reply;
+        } else {
+          const errBody = await r.text();
+          throw new Error(`API ${r.status}: ${errBody.slice(0, 120)}`);
+        }
+      } catch (backendErr) {
+        if (!ksAiConfig.base_url || !ksAiConfig.model_id) {
+          replyText = "⚠️ 尚未配置模型端点或 API Key。请点击顶部「⚙ AI设置」完成配置，或点上方「复制提示词」粘贴到任意大模型中开启 /阿基米德 对话。";
+        } else {
+          try {
+            const sysPrompt = buildArchimedesPromptLocal(n);
+            const r2 = await fetch(`${ksAiConfig.base_url}/chat/completions`, {
+              method: "POST",
+              headers: Object.assign({ "Content-Type": "application/json" }, ksAiConfig.api_key ? { Authorization: `Bearer ${ksAiConfig.api_key}` } : {}),
+              body: JSON.stringify({
+                model: ksAiConfig.model_id,
+                messages: [{ role: "system", content: sysPrompt }, ...historyBefore, { role: "user", content: clean }],
+                temperature: 0.4
+              })
+            });
+            if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
+            replyText = (await r2.json()).choices[0].message.content;
+          } catch (directErr) {
+            replyText = `⚠️ 请求模型失败（${directErr.message}）。请检查「⚙ AI设置」中的 Base URL / API Key，或在本地 Docker 环境下使用后端代理。`;
+          }
+        }
+      } finally {
+        ksAiBusy = false;
+        ksChatStore[key].push({ role: "assistant", content: replyText });
+        saveChatStore();
+        renderInspector();
+        const box = document.getElementById("aiChatMessages");
+        if (box) box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    document.getElementById("aiChatSendBtn")?.addEventListener("click", () => {
+      sendAiMsg(document.getElementById("aiChatInput")?.value);
+    });
+    document.getElementById("aiChatInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendAiMsg(e.target.value);
+    });
+    body.querySelectorAll("[data-ai-quick]").forEach(btn => {
+      btn.addEventListener("click", () => sendAiMsg(btn.getAttribute("data-ai-quick")));
+    });
+  };
+
+  // 5. PDF / EPUB Ingest Pipeline Modal (Upload + Live SSE)
+  document.getElementById("openIngestBtn")?.addEventListener("click", () => {
+    document.getElementById("ingestModal").classList.remove("hidden");
+  });
+
+  document.getElementById("startIngestBtn")?.addEventListener("click", async () => {
+    const fileInput = document.getElementById("ingestFileInput");
+    const slug = document.getElementById("ingestSlugInput").value.trim() || "custom-book";
+    const logBox = document.getElementById("ingestLogBox");
+    const pctBadge = document.getElementById("ingestPctBadge");
+    const bar = document.getElementById("ingestProgressBar");
+    if (!fileInput.files || !fileInput.files.length) {
+      logBox.textContent = "请先选择一个 .pdf 或 .epub 文件。";
+      return;
+    }
+    const fd = new FormData();
+    fd.append("file", fileInput.files[0]);
+    fd.append("subject_slug", slug);
+    logBox.textContent = `正在上传 ${fileInput.files[0].name} 至 k-system 流水线...`;
+    try {
+      const resp = await fetch("/api/ingest/upload", { method: "POST", body: fd });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const job = await resp.json();
+      const es = new EventSource(`/api/ingest/jobs/${job.id}/events`);
+      es.onmessage = (ev) => {
+        const d = JSON.parse(ev.data);
+        pctBadge.textContent = `${d.status} ${d.progress_pct || 0}%`;
+        bar.style.width = `${d.progress_pct || 0}%`;
+        logBox.textContent = (d.logs || []).map(l => `[${l.stage} ${l.pct ?? ''}%] ${l.message}`).join("\n");
+        if (["completed", "failed", "awaiting_llm"].includes(d.status)) es.close();
+      };
+      es.onerror = () => es.close();
+    } catch (err) {
+      logBox.textContent = `当前为静态演示模式（无本地后端）：${err.message}。请在本地运行 docker compose up -d 后即可上传 PDF/EPUB 自动执行 6 阶段流水线（含 Manim 与 Livebook）。`;
+    }
+  });
+})();
 </script>
 </body>
 </html>
