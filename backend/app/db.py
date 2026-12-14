@@ -124,7 +124,6 @@ CREATE TABLE IF NOT EXISTS livebook_overlays (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
-
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
@@ -144,11 +143,24 @@ CREATE TABLE IF NOT EXISTS kp_mastery (
     PRIMARY KEY (subject_id, kp_num)
 );
 
-CREATE INDEX IF NOT EXISTS idx_chat_kp ON chat_messages(subject_id, kp_num, mode, id);
+CREATE TABLE IF NOT EXISTS fsrs_cards (
+    subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+    kp_num INTEGER NOT NULL,
+    stability REAL NOT NULL DEFAULT 0.5,
+    difficulty REAL NOT NULL DEFAULT 5.0,
+    reps INTEGER NOT NULL DEFAULT 0,
+    lapses INTEGER NOT NULL DEFAULT 0,
+    last_rating INTEGER NOT NULL DEFAULT 0,
+    due_ts REAL NOT NULL DEFAULT 0,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (subject_id, kp_num)
+);
 
+CREATE INDEX IF NOT EXISTS idx_chat_kp ON chat_messages(subject_id, kp_num, mode, id);
 CREATE INDEX IF NOT EXISTS idx_knodes_subject ON k_nodes(subject_id, kp_num);
 CREATE INDEX IF NOT EXISTS idx_kedges_subject ON k_edges(subject_id, source_kp, target_kp);
 CREATE INDEX IF NOT EXISTS idx_kproblems_sec ON k_problems(subject_id, sec_idx, kind);
+CREATE INDEX IF NOT EXISTS idx_fsrs_due ON fsrs_cards(subject_id, due_ts);
 """
 
 

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from .db import init_db
 from .seed_math_v1 import seed_math_v1
-from .routers import ai, exams, ingest, livebook, manim, subjects
+from .routers import ai, exams, fsrs, ingest, livebook, manim, subjects
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[2]
 DOCS_INDEX = ROOT_DIR / "docs" / "index.html"
@@ -44,6 +44,7 @@ app.include_router(ai.router)
 app.include_router(ingest.router)
 app.include_router(livebook.router)
 app.include_router(manim.router)
+app.include_router(fsrs.router)
 
 
 @app.get("/api/health")

@@ -83,6 +83,7 @@
     <button id="openIngestBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 transition" title="导入 PDF/EPUB 自动走全流程（含 Manim）">导入书本</button>
     <button id="openLivebookBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 transition" title="打开 Livebook 交互活页实验室（借鉴 derekfuture/livebook）">📖 Livebook</button>
     <button id="openManimBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 transition" title="通过 GitHub Actions 云端或 Docker 本地渲染 Manim 视频">🎬 Manim</button>
+    <button id="openFsrsBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 transition" title="FSRS 间隔重复闪卡（联动 0-5 掌握度热力图）">🧠 今日复习</button>
     <button id="openAiSetBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 transition" title="配置 AI 模型与 /阿基米德 对话参数">⚙ AI设置</button>
     <div class="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
       <button id="viewGraphBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded bg-[#0D5EA6] text-white">全景演绎图</button>
@@ -3315,6 +3316,253 @@ tSvg.addEventListener("wheel", (e) => {
 
   document.getElementById("refreshManimRelBtn")?.addEventListener("click", refreshManimReleases);
   document.getElementById("openManimBtn")?.addEventListener("click", refreshManimReleases);
+})();
+</script>
+
+
+<!-- FSRS Spaced Repetition Review Modal -->
+<div id="fsrsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[86vh]">
+    <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-teal-50/70">
+      <div class="flex items-center gap-2">
+        <span class="text-base">🧠</span>
+        <span class="font-bold text-sm text-slate-900">FSRS 间隔重复复习 · 主动回忆卡片</span>
+        <span id="fsrsStatsBadge" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-teal-600 text-white">待复习</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="fsrsVolFilter" class="text-xs border border-teal-300 rounded px-2 py-1 bg-white text-slate-700">
+          <option value="0">全部 7 册</option>
+          <option value="1">第一册</option>
+          <option value="2">第二册</option>
+          <option value="3">第三册</option>
+          <option value="4">第四册</option>
+          <option value="5">第五册</option>
+          <option value="6">第六册</option>
+          <option value="7">第七册</option>
+        </select>
+        <button id="closeFsrsModalBtn" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-1">&times;</button>
+      </div>
+    </div>
+
+    <div class="p-5 space-y-4 overflow-y-auto flex-1 text-xs text-slate-700">
+      <div id="fsrsCardHeader" class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span id="fsrsKpId" class="inline-block px-2 py-0.5 rounded bg-slate-900 text-white font-mono font-bold text-[11px]">KP 1</span>
+          <span id="fsrsKpMeta" class="ml-2 text-slate-500"></span>
+        </div>
+        <span id="fsrsCardState" class="text-[11px] font-mono text-slate-500">新卡片</span>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+        <div id="fsrsKpTitle" class="text-base font-bold text-slate-900"></div>
+        <div id="fsrsKpPrereqs" class="text-[11px] text-slate-600"></div>
+        <div class="text-[11px] text-teal-800 bg-teal-50/80 border border-teal-200 rounded-md px-2.5 py-1.5">
+          主动回忆提示：先不要翻面，试着用自己的话复述它的<b>核心定义/推导链</b>以及<b>一个反例或适用边界</b>。
+        </div>
+      </div>
+
+      <div id="fsrsRevealWrap" class="text-center">
+        <button id="fsrsRevealBtn" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs shadow-sm transition">
+          👁 翻面查看原书精要与解析（空格键）
+        </button>
+      </div>
+
+      <div id="fsrsBackBox" class="hidden space-y-3">
+        <div id="fsrsContentBody" class="p-3.5 rounded-lg bg-white border border-slate-200 max-h-56 overflow-y-auto leading-relaxed prose prose-xs"></div>
+
+        <div class="grid grid-cols-4 gap-2">
+          <button data-rating="1" class="fsrs-rate-btn px-2 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 font-semibold text-center transition">
+            <div>1 重来</div>
+            <div class="text-[10px] font-normal opacity-80 fsrs-ivl-1">6h</div>
+          </button>
+          <button data-rating="2" class="fsrs-rate-btn px-2 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-center transition">
+            <div>2 困难</div>
+            <div class="text-[10px] font-normal opacity-80 fsrs-ivl-2">0.8d</div>
+          </button>
+          <button data-rating="3" class="fsrs-rate-btn px-2 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-semibold text-center transition">
+            <div>3 良好</div>
+            <div class="text-[10px] font-normal opacity-80 fsrs-ivl-3">2.4d</div>
+          </button>
+          <button data-rating="4" class="fsrs-rate-btn px-2 py-2 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 font-semibold text-center transition">
+            <div>4 掌握</div>
+            <div class="text-[10px] font-normal opacity-80 fsrs-ivl-4">5.5d</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <button id="fsrsJumpArchBtn" class="px-2.5 py-1 rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 font-medium text-xs transition">
+          🤖 跳到图谱并用 /阿基米德 拷问此知识点
+        </button>
+        <span class="text-[11px] text-slate-400">评分自动同步至 0-5 掌握度与「因果聚焦图」热力色</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function initKSystemFsrs() {
+  const FSRS_KEY = "ksystem_fsrs_v1";
+  const MASTERY_KEY = "ksystem_mastery_v1";
+  const RATING_TO_MASTERY = { 1: 1, 2: 2, 3: 4, 4: 5 };
+
+  const modal = document.getElementById("fsrsModal");
+  const volFilter = document.getElementById("fsrsVolFilter");
+  const statsBadge = document.getElementById("fsrsStatsBadge");
+  const kpIdEl = document.getElementById("fsrsKpId");
+  const kpMetaEl = document.getElementById("fsrsKpMeta");
+  const cardStateEl = document.getElementById("fsrsCardState");
+  const kpTitleEl = document.getElementById("fsrsKpTitle");
+  const kpPrereqsEl = document.getElementById("fsrsKpPrereqs");
+  const revealWrap = document.getElementById("fsrsRevealWrap");
+  const backBox = document.getElementById("fsrsBackBox");
+  const contentBody = document.getElementById("fsrsContentBody");
+
+  let store = {};
+  try { store = JSON.parse(localStorage.getItem(FSRS_KEY) || "{}"); } catch (_) { store = {}; }
+  let currentKp = null;
+
+  function saveStore() {
+    try { localStorage.setItem(FSRS_KEY, JSON.stringify(store)); } catch (_) {}
+  }
+
+  function scheduleFsrs(card, rating) {
+    const s0 = card?.s ?? 0.5;
+    const d0 = card?.d ?? 5.0;
+    const reps0 = card?.reps ?? 0;
+    const lapses0 = card?.lapses ?? 0;
+    if (reps0 === 0) {
+      const initS = { 1: 0.25, 2: 0.8, 3: 2.4, 4: 5.5 }[rating];
+      const initD = { 1: 7.2, 2: 6.1, 3: 5.0, 4: 3.6 }[rating];
+      return { s: initS, d: initD, reps: 1, lapses: rating === 1 ? 1 : 0, ivl: initS };
+    }
+    const d = Math.min(10, Math.max(1, d0 + { 1: 0.9, 2: 0.35, 3: -0.15, 4: -0.55 }[rating]));
+    if (rating === 1) {
+      const s = Math.max(0.25, s0 * 0.35);
+      return { s, d, reps: reps0 + 1, lapses: lapses0 + 1, ivl: s };
+    }
+    const factor = { 2: 1.2, 3: 2.15, 4: 3.1 }[rating] * (1.25 - (d - 1) * 0.04);
+    const s = Math.min(365, Math.max(0.5, s0 * Math.max(1.1, factor)));
+    return { s, d, reps: reps0 + 1, lapses: lapses0, ivl: s };
+  }
+
+  function fmtIvl(days) {
+    if (days < 1) return `${Math.max(1, Math.round(days * 24))}h`;
+    return `${days.toFixed(days < 10 ? 1 : 0)}d`;
+  }
+
+  function pickNextCard() {
+    if (typeof NODES === "undefined" || !Array.isArray(NODES)) return null;
+    const vol = Number(volFilter?.value || 0);
+    const now = Date.now();
+    const pool = vol ? NODES.filter(n => n.v === vol) : NODES;
+    const dueReviewed = [];
+    const unseen = [];
+    for (const n of pool) {
+      const rec = store[String(n.id)];
+      if (!rec) unseen.push(n);
+      else if ((rec.dueAt || 0) <= now) dueReviewed.push({ n, dueAt: rec.dueAt || 0 });
+    }
+    dueReviewed.sort((a, b) => a.dueAt - b.dueAt);
+    const reviewedCount = pool.length - unseen.length;
+    if (statsBadge) {
+      statsBadge.textContent = `到期 ${dueReviewed.length} · 未学 ${unseen.length} · 已复习 ${reviewedCount}/${pool.length}`;
+    }
+    if (dueReviewed.length) return dueReviewed[0].n;
+    if (unseen.length) return unseen[0];
+    // All caught up: show the earliest upcoming card
+    return pool.slice().sort((a, b) => (store[String(a.id)]?.dueAt || 0) - (store[String(b.id)]?.dueAt || 0))[0] || null;
+  }
+
+  function renderCard() {
+    currentKp = pickNextCard();
+    if (!currentKp) return;
+    const rec = store[String(currentKp.id)];
+    kpIdEl.textContent = `KP ${currentKp.id}`;
+    kpMetaEl.textContent = `${currentKp.vn || ""} · ${currentKp.ch || ""}`;
+    cardStateEl.textContent = rec
+      ? `复习 ${rec.reps} 次 · 稳定度 ${rec.s.toFixed(1)}d · 难度 ${rec.d.toFixed(1)}`
+      : "新卡片";
+    kpTitleEl.textContent = currentKp.t || "";
+
+    const prereqNames = (currentKp.p || []).slice(0, 6).map(pid => {
+      const pn = NODES.find(x => x.id === pid);
+      return pn ? `KP ${pid} ${pn.t}` : `KP ${pid}`;
+    });
+    kpPrereqsEl.innerHTML = prereqNames.length
+      ? `<b>前置依赖：</b>${prereqNames.join(" → ")}`
+      : `<b>前置依赖：</b>起点公理 / 基础定义`;
+
+    const rawContent = (typeof KP_CONTENT !== "undefined" && KP_CONTENT[String(currentKp.id)]) || "";
+    contentBody.innerHTML = rawContent
+      ? rawContent
+      : `<div class="text-slate-500">该节点暂无额外精要正文，可结合上方标题与前置依赖自测，或点击下方「/阿基米德」展开深度对话。</div>`;
+
+    [1, 2, 3, 4].forEach(r => {
+      const next = scheduleFsrs(rec, r);
+      const el = modal?.querySelector(`.fsrs-ivl-${r}`);
+      if (el) el.textContent = fmtIvl(next.ivl);
+    });
+
+    revealWrap?.classList.remove("hidden");
+    backBox?.classList.add("hidden");
+  }
+
+  function applyRating(rating) {
+    if (!currentKp) return;
+    const key = String(currentKp.id);
+    const next = scheduleFsrs(store[key], rating);
+    store[key] = {
+      s: next.s,
+      d: next.d,
+      reps: next.reps,
+      lapses: next.lapses,
+      lastRating: rating,
+      dueAt: Date.now() + next.ivl * 86400 * 1000
+    };
+    saveStore();
+
+    // Sync mastery 0-5 into localStorage so Ego Graph heatmap updates immediately
+    try {
+      const mStore = JSON.parse(localStorage.getItem(MASTERY_KEY) || "{}");
+      mStore[key] = RATING_TO_MASTERY[rating];
+      localStorage.setItem(MASTERY_KEY, JSON.stringify(mStore));
+    } catch (_) {}
+
+    // Best-effort sync to Docker FastAPI backend
+    fetch(`/api/fsrs/math-1981-exp/${currentKp.id}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating })
+    }).catch(() => {});
+
+    renderCard();
+  }
+
+  document.getElementById("openFsrsBtn")?.addEventListener("click", () => {
+    renderCard();
+    modal?.classList.remove("hidden");
+  });
+  document.getElementById("closeFsrsModalBtn")?.addEventListener("click", () => {
+    modal?.classList.add("hidden");
+  });
+  volFilter?.addEventListener("change", renderCard);
+
+  document.getElementById("fsrsRevealBtn")?.addEventListener("click", () => {
+    revealWrap?.classList.add("hidden");
+    backBox?.classList.remove("hidden");
+  });
+
+  modal?.querySelectorAll(".fsrs-rate-btn").forEach(btn => {
+    btn.addEventListener("click", () => applyRating(Number(btn.getAttribute("data-rating"))));
+  });
+
+  document.getElementById("fsrsJumpArchBtn")?.addEventListener("click", () => {
+    if (!currentKp) return;
+    modal?.classList.add("hidden");
+    if (typeof selectNode === "function") selectNode(currentKp.id);
+    document.getElementById("tabAiBtn")?.click();
+  });
 })();
 </script>
 
