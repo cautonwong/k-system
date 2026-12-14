@@ -177,9 +177,46 @@ def clear_chat_history(slug: str, kp_num: int, mode: str = "archimedes") -> dict
     return {"status": "cleared"}
 
 
+def _is_html_text(text: str) -> bool:
+    head = (text or "").lstrip().lower()
+    return head.startswith("<!doctype") or head.startswith("<html")
+
+
+class ListModelsRequest(BaseModel):
+    base_url: str
+    api_key: str = ""
+
+
+@router.post("/models")
+def list_available_models(req: ListModelsRequest) -> dict:
+    clean_base = req.base_url.rstrip("/")
+    url = clean_base if clean_base.endswith("/models") else f"{clean_base}/models"
+    headers = {"Content-Type": "application/json"}
+    if req.api_key:
+        headers["Authorization"] = f"Bearer {req.api_key}"
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(url, headers=headers)
+            if _is_html_text(resp.text) and not clean_base.endswith("/v1") and not clean_base.endswith("/models"):
+                resp = client.get(f"{clean_base}/v1/models", headers=headers)
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=resp.status_code, detail=resp.text[:300])
+        if _is_html_text(resp.text):
+            raise HTTPException(status_code=400, detail=f"接口返回 HTML 而非模型列表，请在 Base URL 末尾加上 /v1（例如 {clean_base}/v1）")
+        data = resp.json()
+        raw_list = data.get("data") if isinstance(data, dict) else data
+        models = sorted({str(m.get("id") or m) for m in (raw_list or []) if (isinstance(m, dict) and m.get("id")) or isinstance(m, str)})
+        return {"ok": True, "models": models}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.post("/test")
 def test_model_connection(req: TestModelRequest) -> dict:
-    url = req.base_url.rstrip("/") + "/chat/completions"
+    clean_base = req.base_url.rstrip("/")
+    url = clean_base if clean_base.endswith("/chat/completions") else f"{clean_base}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if req.api_key:
         headers["Authorization"] = f"Bearer {req.api_key}"
@@ -191,8 +228,12 @@ def test_model_connection(req: TestModelRequest) -> dict:
     try:
         with httpx.Client(timeout=20.0) as client:
             resp = client.post(url, headers=headers, json=payload)
+            if _is_html_text(resp.text) and not clean_base.endswith("/v1") and not clean_base.endswith("/chat/completions"):
+                resp = client.post(f"{clean_base}/v1/chat/completions", headers=headers, json=payload)
         if resp.status_code >= 400:
             raise HTTPException(status_code=resp.status_code, detail=resp.text[:300])
+        if _is_html_text(resp.text):
+            raise HTTPException(status_code=400, detail=f"接口返回了 HTML 网页而非 JSON，请在 Base URL 末尾加上 /v1（例如 {clean_base}/v1）")
         data = resp.json()
         text = data["choices"][0]["message"]["content"]
         return {"ok": True, "reply": text.strip()}

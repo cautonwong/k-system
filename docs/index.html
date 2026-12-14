@@ -945,12 +945,34 @@ function renderInspector() {
       ? `<button id="expandAllExBtn" class="w-full py-1.5 rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-semibold transition">展开本节全部 ${allEx.length} 道原书例题（还有 ${allEx.length - EX_LIMIT} 道）</button>`
       : (allEx.length > 6 ? `<button id="collapseAllExBtn" class="w-full py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px]">收起例题列表</button>` : "");
 
+    let probStatusMap = {};
+    try { probStatusMap = JSON.parse(localStorage.getItem("ksystem_prob_status_v1") || "{}"); } catch (_) {}
+    const probDoneCount = allPr.filter(q => probStatusMap[`${n.id}:${q.g}:${q.n}`] === "done").length;
+    const probWrongCount = allPr.filter(q => probStatusMap[`${n.id}:${q.g}:${q.n}`] === "wrong").length;
+    const probSummaryBar = allPr.length
+      ? `<div class="flex items-center justify-between px-2.5 py-1.5 rounded-md bg-slate-100 border border-slate-200 text-[11px] text-slate-700 mb-1.5">
+           <span>🎯 刷题打卡：<b>${probDoneCount}/${allPr.length}</b> 已掌握</span>
+           <span class="${probWrongCount ? 'text-rose-600 font-semibold' : 'text-slate-400'}">错题待复习：${probWrongCount}</span>
+         </div>`
+      : "";
+
     const qHtml = allPr.length
-      ? allPr.slice(0, PR_LIMIT).map((q) => `
-          <div class="p-2.5 rounded-md bg-emerald-50/60 border border-emerald-200/80 text-slate-800 leading-relaxed whitespace-pre-line">
-            <span class="inline-block px-1.5 py-0.5 rounded bg-[#1E9E63] text-white text-[10px] font-bold mr-1.5">${esc(q.g)} #${esc(q.n)}</span>${esc(q.q.replace(/^\d{1,2}\s*[\.．、]\s*/, ''))}
-          </div>
-        `).join("")
+      ? probSummaryBar + allPr.slice(0, PR_LIMIT).map((q) => {
+          const pKey = `${n.id}:${q.g}:${q.n}`;
+          const curSt = probStatusMap[pKey] || "";
+          const borderCls = curSt === "done"
+            ? "bg-emerald-50 border-emerald-400"
+            : (curSt === "wrong" ? "bg-rose-50/80 border-rose-300" : (curSt === "fuzzy" ? "bg-amber-50/80 border-amber-300" : "bg-emerald-50/60 border-emerald-200/80"));
+          return `
+          <div class="p-2.5 rounded-md border ${borderCls} text-slate-800 leading-relaxed space-y-2">
+            <div class="whitespace-pre-line"><span class="inline-block px-1.5 py-0.5 rounded bg-[#1E9E63] text-white text-[10px] font-bold mr-1.5">${esc(q.g)} #${esc(q.n)}</span>${esc(q.q.replace(/^\d{1,2}\s*[\.．、]\s*/, ''))}</div>
+            <div class="flex items-center gap-1.5 pt-1 border-t border-slate-200/60 text-[10.5px]">
+              <button data-prob-mark="${esc(pKey)}" data-mark-val="done" class="px-2 py-0.5 rounded border ${curSt === 'done' ? 'bg-emerald-600 text-white border-emerald-600 font-semibold' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'}">✓ 会做</button>
+              <button data-prob-mark="${esc(pKey)}" data-mark-val="fuzzy" class="px-2 py-0.5 rounded border ${curSt === 'fuzzy' ? 'bg-amber-500 text-white border-amber-500 font-semibold' : 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50'}">⚡ 模糊</button>
+              <button data-prob-mark="${esc(pKey)}" data-mark-val="wrong" class="px-2 py-0.5 rounded border ${curSt === 'wrong' ? 'bg-rose-600 text-white border-rose-600 font-semibold' : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'}">✗ 不会(入复习)</button>
+            </div>
+          </div>`;
+        }).join("")
       : '<div class="text-slate-400 italic p-2 bg-slate-50 rounded border border-slate-100">本节原书未单独设课后习题（练习题已合并至本节末尾或章末综合复习）。</div>';
 
     const prMoreBtn = allPr.length > PR_LIMIT
@@ -1935,8 +1957,9 @@ tSvg.addEventListener("wheel", (e) => {
     <div class="p-4 space-y-3 text-xs text-slate-700">
       <div>
         <label class="block font-semibold mb-1">快速预设 Provider</label>
-        <div class="grid grid-cols-5 gap-1.5">
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
           <button type="button" data-ai-preset="openai" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">OpenAI</button>
+          <button type="button" data-ai-preset="anthropic" class="py-1.5 rounded border border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-medium">Claude协议</button>
           <button type="button" data-ai-preset="gemini" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">Gemini</button>
           <button type="button" data-ai-preset="deepseek" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">DeepSeek</button>
           <button type="button" data-ai-preset="openrouter" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">OpenRouter</button>
@@ -1946,14 +1969,28 @@ tSvg.addEventListener("wheel", (e) => {
           <b>GitHub Pages 可直接配 Key 使用：</b>Key 仅保存在你当前浏览器的 <code>localStorage</code>（不上传仓库）。Gemini / OpenAI / DeepSeek / OpenRouter 支持浏览器直连；若遇自建中转或本地 Ollama 跨域拦截（CORS），使用本地 <code>docker compose up -d</code> 后端代理即可无限制调用。
         </div>
       </div>
-      <div>
-        <label class="block font-semibold mb-1">OpenAI-Compatible Base URL</label>
-        <input id="aiBaseUrlInput" type="text" placeholder="https://api.openai.com/v1" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div>
+          <label class="block font-semibold mb-1">接口协议</label>
+          <select id="aiProtocolSelect" class="w-full px-2 py-1.5 border border-slate-300 rounded-md bg-white text-[11px]">
+            <option value="openai">OpenAI (/v1/chat/completions)</option>
+            <option value="anthropic">Claude / Anthropic (/v1/messages)</option>
+            <option value="gemini">Gemini 原生接口</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block font-semibold mb-1">API Base URL</label>
+          <input id="aiBaseUrlInput" type="text" placeholder="https://api.openai.com/v1 或 http://192.168.x.x:3000" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+        </div>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="block font-semibold mb-1">模型名称 (Model ID)</label>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-semibold">模型名称 (Model ID)</label>
+            <button id="fetchAiModelsBtn" type="button" class="text-[10.5px] px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-medium">拉取可用模型</button>
+          </div>
           <input id="aiModelIdInput" type="text" placeholder="gpt-4o-mini / gemini-2.5-flash" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-md" />
+          <select id="aiModelSelectList" class="hidden mt-1.5 w-full px-2 py-1 border border-sky-300 rounded-md bg-sky-50/70 text-[11px] text-slate-800"></select>
         </div>
         <div>
           <label class="block font-semibold mb-1">用途槽位</label>
@@ -2031,6 +2068,12 @@ tSvg.addEventListener("wheel", (e) => {
         <button id="cloudIngestBtn" class="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition">🚀 触发 GitHub Actions 云端 6 阶段流水线</button>
         <div id="cloudIngestStatus" class="hidden p-2 rounded-md border text-[11px]"></div>
       </div>
+      <div class="pt-2.5 border-t border-slate-200 space-y-2">
+        <div class="font-bold text-emerald-900">📦 本地预览数理化工坊素材包（<code>*_kp_bank.json</code>）</div>
+        <div class="text-[11px] text-slate-500">直接选择定时工坊产出的 <code>kp_bank.json</code>，即时校验知识点、例题习题与网盘视频/手册链接。</div>
+        <input id="kpBankFileInput" type="file" accept=".json" class="w-full text-[11px] border border-slate-300 rounded-md p-1 bg-white" />
+        <div id="kpBankPreviewBox" class="hidden p-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 space-y-1"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -2044,11 +2087,12 @@ tSvg.addEventListener("wheel", (e) => {
   const KS_AI_STORAGE_KEY = "ksystem_ai_config_v1";
   const KS_CHAT_STORAGE_KEY = "ksystem_chat_store_v1";
   const AI_PRESETS = {
-    openai: { provider: "openai", base_url: "https://api.openai.com/v1", model_id: "gpt-4o-mini" },
-    gemini: { provider: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model_id: "gemini-2.5-flash" },
-    deepseek: { provider: "deepseek", base_url: "https://api.deepseek.com/v1", model_id: "deepseek-chat" },
-    openrouter: { provider: "openrouter", base_url: "https://openrouter.ai/api/v1", model_id: "google/gemini-2.5-flash" },
-    ollama: { provider: "ollama", base_url: "http://localhost:11434/v1", model_id: "qwen2.5:14b" }
+    openai: { provider: "openai", protocol: "openai", base_url: "https://api.openai.com/v1", model_id: "gpt-4o-mini" },
+    anthropic: { provider: "anthropic", protocol: "anthropic", base_url: "https://api.anthropic.com", model_id: "claude-sonnet-4-5" },
+    gemini: { provider: "gemini", protocol: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model_id: "gemini-2.5-flash" },
+    deepseek: { provider: "deepseek", protocol: "openai", base_url: "https://api.deepseek.com/v1", model_id: "deepseek-chat" },
+    openrouter: { provider: "openrouter", protocol: "openai", base_url: "https://openrouter.ai/api/v1", model_id: "google/gemini-2.5-flash" },
+    ollama: { provider: "ollama", protocol: "openai", base_url: "http://localhost:11434/v1", model_id: "qwen2.5:14b" }
   };
 
   let ksAiConfig = { provider: "gemini", base_url: AI_PRESETS.gemini.base_url, model_id: AI_PRESETS.gemini.model_id, api_key: "", slot: "archimedes" };
@@ -2133,19 +2177,62 @@ tSvg.addEventListener("wheel", (e) => {
       return text;
     }
 
+    // Anthropic / Claude Code Messages API (/v1/messages)
+    const proto = cfg.protocol || (cfg.provider === "anthropic" ? "anthropic" : "openai");
+    if (proto === "anthropic") {
+      const cleanBase = baseUrl.replace(/\/+$/, "");
+      const endpoint = cleanBase.endsWith("/messages")
+        ? cleanBase
+        : (cleanBase.endsWith("/v1") ? `${cleanBase}/messages` : `${cleanBase}/v1/messages`);
+      const headers = {
+        "Content-Type": "application/json",
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      };
+      if (apiKey) headers["x-api-key"] = apiKey;
+      const anthMsgs = messages.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
+      const payload = {
+        model: modelId,
+        max_tokens: maxTokens || 2048,
+        messages: anthMsgs
+      };
+      if (sysPrompt) payload.system = sysPrompt;
+      const resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
+      const raw = await resp.text();
+      if (!resp.ok) {
+        let msg = raw.slice(0, 200);
+        try { msg = JSON.parse(raw)?.error?.message || msg; } catch (_) {}
+        throw new Error(`Anthropic HTTP ${resp.status}: ${msg}`);
+      }
+      const data = JSON.parse(raw);
+      const text = (data?.content || []).filter(b => b.type === "text").map(b => b.text).join("") || "";
+      if (!text) throw new Error("Claude/Anthropic 协议返回内容为空。");
+      return text;
+    }
+
     // OpenAI-compatible endpoint (OpenAI / DeepSeek / OpenRouter / Ollama / custom)
-    const endpoint = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
     const headers = { "Content-Type": "application/json" };
     if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
     const fullMsgs = sysPrompt ? [{ role: "system", content: sysPrompt }, ...messages] : messages;
     const payload = { model: modelId, messages: fullMsgs, temperature: 0.4 };
     if (maxTokens) payload.max_tokens = maxTokens;
-    const resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
-    const raw = await resp.text();
+    const cleanBase = baseUrl.replace(/\/+$/, "");
+    const isHtml = (t) => /^\s*<!doctype|^\s*<html/i.test(t || "");
+    let endpoint = cleanBase.endsWith("/chat/completions") ? cleanBase : `${cleanBase}/chat/completions`;
+    let resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
+    let raw = await resp.text();
+    if (isHtml(raw) && !cleanBase.endsWith("/v1") && !cleanBase.endsWith("/chat/completions")) {
+      endpoint = `${cleanBase}/v1/chat/completions`;
+      resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
+      raw = await resp.text();
+    }
     if (!resp.ok) {
       let msg = raw.slice(0, 180);
       try { msg = JSON.parse(raw)?.error?.message || msg; } catch (_) {}
       throw new Error(`HTTP ${resp.status}: ${msg}`);
+    }
+    if (isHtml(raw)) {
+      throw new Error(`接口返回了 HTML 网页而非 JSON，请在 Base URL 末尾加上 /v1（例如 ${cleanBase}/v1）`);
     }
     const data = JSON.parse(raw);
     const text = data?.choices?.[0]?.message?.content || "";
@@ -2155,6 +2242,26 @@ tSvg.addEventListener("wheel", (e) => {
 
   window.ksCallDirectLlm = callDirectLlm;
   window.ksGetAiConfig = () => ksAiConfig;
+
+  // Interactive problem self-check buttons -> localStorage + FSRS/mastery hint
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest?.("[data-prob-mark]");
+    if (!btn) return;
+    const key = btn.getAttribute("data-prob-mark");
+    const val = btn.getAttribute("data-mark-val");
+    let map = {};
+    try { map = JSON.parse(localStorage.getItem("ksystem_prob_status_v1") || "{}"); } catch (_) {}
+    map[key] = (map[key] === val) ? "" : val;
+    try { localStorage.setItem("ksystem_prob_status_v1", JSON.stringify(map)); } catch (_) {}
+    if (val === "wrong" && typeof state !== "undefined" && state.selectedId) {
+      try {
+        const fsrs = JSON.parse(localStorage.getItem("ksystem_fsrs_v1") || "{}");
+        fsrs[String(state.selectedId)] = { due: Date.now(), rating: 1, updated: Date.now() };
+        localStorage.setItem("ksystem_fsrs_v1", JSON.stringify(fsrs));
+      } catch (_) {}
+    }
+    if (typeof renderInspector === "function") renderInspector();
+  });
 
   // Wire close buttons for all modals
   document.querySelectorAll("[data-close-modal]").forEach(btn => {
@@ -2319,6 +2426,8 @@ tSvg.addEventListener("wheel", (e) => {
 
   // 3. AI Model Settings Modal
   function populateAiModal() {
+    const protoEl = document.getElementById("aiProtocolSelect");
+    if (protoEl) protoEl.value = ksAiConfig.protocol || (ksAiConfig.provider === "anthropic" ? "anthropic" : (ksAiConfig.provider === "gemini" ? "gemini" : "openai"));
     document.getElementById("aiBaseUrlInput").value = ksAiConfig.base_url || "";
     document.getElementById("aiModelIdInput").value = ksAiConfig.model_id || "";
     document.getElementById("aiApiKeyInput").value = ksAiConfig.api_key || "";
@@ -2337,11 +2446,15 @@ tSvg.addEventListener("wheel", (e) => {
       if (!p) return;
       document.getElementById("aiBaseUrlInput").value = p.base_url;
       document.getElementById("aiModelIdInput").value = p.model_id;
+      const protoEl = document.getElementById("aiProtocolSelect");
+      if (protoEl) protoEl.value = p.protocol || "openai";
       ksAiConfig.provider = p.provider;
+      ksAiConfig.protocol = p.protocol || "openai";
     });
   });
 
   document.getElementById("saveAiSettingsBtn")?.addEventListener("click", async () => {
+    ksAiConfig.protocol = document.getElementById("aiProtocolSelect")?.value || "openai";
     ksAiConfig.base_url = document.getElementById("aiBaseUrlInput").value.trim().replace(/\/+$/, "");
     ksAiConfig.model_id = document.getElementById("aiModelIdInput").value.trim();
     ksAiConfig.api_key = document.getElementById("aiApiKeyInput").value.trim();
@@ -2360,6 +2473,104 @@ tSvg.addEventListener("wheel", (e) => {
     } catch (_) {}
     st.classList.remove("hidden");
     if (state.inspTab === "ai") renderInspector();
+  });
+
+  document.getElementById("fetchAiModelsBtn")?.addEventListener("click", async () => {
+    const baseUrl = document.getElementById("aiBaseUrlInput").value.trim().replace(/\/+$/, "");
+    const apiKey = document.getElementById("aiApiKeyInput").value.trim();
+    const st = document.getElementById("aiSetStatusMsg");
+    const sel = document.getElementById("aiModelSelectList");
+    if (!baseUrl) {
+      st.className = "text-[11px] text-rose-600";
+      st.textContent = "请先填写 Base URL。";
+      st.classList.remove("hidden");
+      return;
+    }
+    st.className = "text-[11px] text-sky-700";
+    st.textContent = "正在从网关拉取可用模型列表...";
+    st.classList.remove("hidden");
+
+    const populateModels = (models) => {
+      if (!models || !models.length) {
+        st.className = "text-[11px] text-amber-700";
+        st.textContent = "未拉取到可用模型，请检查 API Key 权限或手动填写模型名。";
+        sel.classList.add("hidden");
+        return;
+      }
+      sel.innerHTML = `<option value="">-- 选择可用模型（共 ${models.length} 个）--</option>` +
+        models.map(m => `<option value="${m.replace(/"/g, "&quot;")}">${m}</option>`).join("");
+      sel.classList.remove("hidden");
+      st.className = "text-[11px] text-emerald-700";
+      st.textContent = `✓ 已拉取 ${models.length} 个可用模型，请从下拉框选择。`;
+    };
+
+    try {
+      const r = await fetch("/api/ai/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ base_url: baseUrl, api_key: apiKey })
+      });
+      if (r.ok) {
+        const d = await r.json();
+        populateModels(d.models || []);
+        return;
+      }
+      throw new Error("backend_unavailable");
+    } catch (_) {
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+        const isHtml = (t) => /^\s*<!doctype|^\s*<html/i.test(t || "");
+        let url = baseUrl.endsWith("/models") ? baseUrl : `${baseUrl}/models`;
+        let resp = await fetch(url, { method: "GET", headers });
+        let raw = await resp.text();
+        if (isHtml(raw) && !baseUrl.endsWith("/v1") && !baseUrl.endsWith("/models")) {
+          resp = await fetch(`${baseUrl}/v1/models`, { method: "GET", headers });
+          raw = await resp.text();
+        }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${raw.slice(0, 140)}`);
+        if (isHtml(raw)) throw new Error(`返回了 HTML 页面，请在 Base URL 末尾加上 /v1`);
+        const data = JSON.parse(raw);
+        const list = (Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []))
+          .map(x => (typeof x === "string" ? x : x?.id))
+          .filter(Boolean)
+          .sort();
+        populateModels(list);
+      } catch (err) {
+        st.className = "text-[11px] text-rose-600";
+        st.textContent = `✗ 拉取模型失败：${err.message}`;
+      }
+    }
+  });
+
+  document.getElementById("aiModelSelectList")?.addEventListener("change", (e) => {
+    if (e.target.value) {
+      document.getElementById("aiModelIdInput").value = e.target.value;
+    }
+  });
+
+  document.getElementById("kpBankFileInput")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    const box = document.getElementById("kpBankPreviewBox");
+    if (!file || !box) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const kps = data.kps || [];
+      const exs = data.examples || [];
+      const prs = data.exercises || [];
+      const media = data.media || {};
+      box.innerHTML = `
+        <div class="font-bold">✓ 已解析素材包：${data.book || file.name} · ${data.chapter || ""} ${data.section || ""}</div>
+        <div>知识点：<b>${kps.length}</b> 个 ｜ 原书例题：<b>${exs.length}</b> 道 ｜ 原书习题：<b>${prs.length}</b> 道</div>
+        ${media.video_url ? `<div>🎬 Manim 视频：<a href="${media.video_url}" target="_blank" class="underline text-sky-700">打开网盘链接 ↗</a></div>` : ""}
+        ${media.handbook_url ? `<div>📘 XeLaTeX 手册：<a href="${media.handbook_url}" target="_blank" class="underline text-sky-700">打开网盘链接 ↗</a></div>` : ""}
+        <div class="text-[10.5px] text-emerald-800/80 pt-1">提示：使用仓库 <code>backend/scripts/merge_kp_banks.py</code> 可将整本素材包一键合并发布到 GitHub Pages 顶部「学科下拉框」。</div>
+      `;
+      box.classList.remove("hidden");
+    } catch (err) {
+      box.innerHTML = `<span class="text-rose-600">✗ JSON 解析失败：${err.message}</span>`;
+      box.classList.remove("hidden");
+    }
   });
 
   document.getElementById("testAiConnBtn")?.addEventListener("click", async () => {
@@ -2385,8 +2596,9 @@ tSvg.addEventListener("wheel", (e) => {
       throw new Error("backend_unavailable");
     } catch (_) {
       try {
+        const protocol = document.getElementById("aiProtocolSelect")?.value || "openai";
         const reply = await callDirectLlm(
-          { base_url: baseUrl, model_id: modelId, api_key: apiKey },
+          { base_url: baseUrl, model_id: modelId, api_key: apiKey, protocol },
           "",
           [{ role: "user", content: "Reply OK only." }],
           16
