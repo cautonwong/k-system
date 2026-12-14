@@ -1,0 +1,20 @@
+services:
+  k-system:
+    build: .
+    container_name: k-system
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:${KSYSTEM_PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - KSYSTEM_HOST=0.0.0.0
+      - KSYSTEM_PORT=8080
+      - KSYSTEM_DB_PATH=/app/data/k_system.db
+      - KSYSTEM_AUTO_SEED_MATH=true
+    volumes:
+      - ksystem_data:/app/data
+
+volumes:
+  ksystem_data:
