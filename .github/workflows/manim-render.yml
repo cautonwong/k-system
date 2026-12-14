@@ -1,0 +1,116 @@
+name: Render Manim Explainer Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      scene_path:
+        description: "Manim Python 脚本路径 (例如 data/manim_scenes/demo_ftc_k_system.py)"
+        required: true
+        default: "data/manim_scenes/demo_ftc_k_system.py"
+        type: string
+      scene_class:
+        description: "可选：指定 Scene 类名（留空则渲染文件内全部 Scene）"
+        required: false
+        default: ""
+        type: string
+      quality:
+        description: "渲染清晰度 (h=1080p60, m=720p30, l=480p15)"
+        required: true
+        default: "h"
+        type: choice
+        options:
+          - h
+          - m
+          - l
+      publish_release:
+        description: "是否同步上传到 GitHub Release (tag: manim-renders) 获取永久 MP4 链接"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  render:
+    name: Manim Cloud Render (${{ inputs.quality }})
+    runs-on: ubuntu-latest
+    container:
+      image: manimcommunity/manim:stable
+      options: --user root
+    steps:
+      - name: Checkout k-system repository
+        uses: actions/checkout@v4
+
+      - name: Install CJK & JetBrains Mono fonts
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            fonts-noto-cjk fonts-jetbrains-mono gh
+          fc-cache -f
+
+      - name: Validate scene file
+        run: |
+          if [ ! -f "${{ inputs.scene_path }}" ]; then
+            echo "::error::Scene file not found: ${{ inputs.scene_path }}"
+            exit 1
+          fi
+          python3 -m py_compile "${{ inputs.scene_path }}"
+
+      - name: Render Manim scene(s)
+        run: |
+          mkdir -p media_out rendered_mp4
+          if [ -n "${{ inputs.scene_class }}" ]; then
+            manim -q${{ inputs.quality }} --media_dir media_out "${{ inputs.scene_path }}" "${{ inputs.scene_class }}"
+          else
+            manim -q${{ inputs.quality }} -a --media_dir media_out "${{ inputs.scene_path }}"
+          fi
+          find media_out/videos -type f -name "*.mp4" ! -path "*/partial_movie_files/*" -exec cp -v {} rendered_mp4/ \;
+          ls -lh rendered_mp4/
+          if [ -z "$(ls -A rendered_mp4/*.mp4 2>/dev/null)" ]; then
+            echo "::error::No MP4 video produced by Manim."
+            exit 1
+          fi
+
+      - name: Upload MP4 Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: manim-mp4-${{ github.run_number }}-${{ inputs.quality }}
+          path: rendered_mp4/*.mp4
+          retention-days: 30
+
+      - name: Publish to GitHub Release (Optional)
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="manim-renders"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "k-system Manim Cloud Renders" \
+              --notes "Auto-rendered Manim explainer videos from k-system GitHub Actions."
+          fi
+          for f in rendered_mp4/*.mp4; do
+            gh release upload "$TAG" "$f" --clobber
+          done
+
+      - name: Write Job Summary
+        run: |
+          {
+            echo "## 🎬 k-system Manim 云端渲染完成"
+            echo ""
+            echo "- **脚本**: \`${{ inputs.scene_path }}\`"
+            echo "- **清晰度**: \`-q${{ inputs.quality }}\`"
+            echo "- **产物列表**:"
+            for f in rendered_mp4/*.mp4; do
+              sz=$(du -h "$f" | cut -f1)
+              bn=$(basename "$f")
+              echo "  - \`$bn\` ($sz)"
+            done
+            echo ""
+            echo "在下方 **Artifacts** 区域可直接下载 MP4（保留 30 天）。"
+            if [ "${{ inputs.publish_release }}" = "true" ]; then
+              echo "已同步发布至 Release: \`https://github.com/${{ github.repository }}/releases/tag/manim-renders\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

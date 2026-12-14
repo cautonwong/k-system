@@ -65,6 +65,7 @@
       <button id="clearSearchBtn" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold px-1">×</button>
     </div>
 
+    <select id="subjectSelect" class="text-xs border border-indigo-300 rounded-md px-2 py-1 bg-indigo-50/60 text-indigo-900 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" title="切换学科知识体系"><option value="math-1981-exp">学科: 数学·实验教材 (311)</option></select>
     <select id="presetSelect" class="text-xs border border-slate-300 rounded-md px-2 py-1 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500">
       <option value="all">全景模式（全部 311 命题）</option>
       <option value="chain_algebra">经典链①：算术公理 → 韦达定理 → 复数基本定理</option>
@@ -81,6 +82,7 @@
     <button id="openExamBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition" title="一键组卷导出 Word (.docx)">一键出试卷</button>
     <button id="openIngestBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 transition" title="导入 PDF/EPUB 自动走全流程（含 Manim）">导入书本</button>
     <button id="openLivebookBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 transition" title="打开 Livebook 交互活页实验室（借鉴 derekfuture/livebook）">📖 Livebook</button>
+    <button id="openManimBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 transition" title="通过 GitHub Actions 云端或 Docker 本地渲染 Manim 视频">🎬 Manim</button>
     <button id="openAiSetBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 transition" title="配置 AI 模型与 /阿基米德 对话参数">⚙ AI设置</button>
     <div class="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
       <button id="viewGraphBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded bg-[#0D5EA6] text-white">全景演绎图</button>
@@ -2855,5 +2857,367 @@ tSvg.addEventListener("wheel", (e) => {
   });
 })();
 </script>
+
+<!-- Multi-Subject Imported Graph Explorer Overlay -->
+<div id="subjectExplorerOverlay" class="hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl h-[82vh] flex flex-col overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-indigo-50/60">
+      <div class="flex items-center gap-2">
+        <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-indigo-600 text-white">多学科视图</span>
+        <span id="subExpTitle" class="font-bold text-sm text-slate-900">学科图谱</span>
+        <span id="subExpStats" class="text-xs text-slate-500"></span>
+      </div>
+      <button id="closeSubExpBtn" class="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">返回数学全景</button>
+    </div>
+    <div class="flex-1 flex min-h-0">
+      <div class="flex-1 bg-slate-50 relative overflow-auto p-4">
+        <svg id="subExpSvg" class="w-full h-full min-h-[420px]"></svg>
+      </div>
+      <div class="w-80 border-l border-slate-200 p-4 overflow-y-auto bg-white">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">节点详情</div>
+        <div id="subExpDetail" class="text-xs text-slate-600 space-y-2">点击左侧任意知识点节点查看上下游演绎关系。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Manim Cloud & Local Render Modal -->
+<div id="manimModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-rose-50/70">
+      <div class="flex items-center gap-2">
+        <span class="text-base">🎬</span>
+        <span class="font-bold text-sm text-slate-900">Manim 讲解视频渲染（GitHub Actions 云端 / Docker 本地）</span>
+      </div>
+      <button id="closeManimModalBtn" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-1">&times;</button>
+    </div>
+    <div class="p-4 space-y-3 text-xs text-slate-700 max-h-[75vh] overflow-y-auto">
+      <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 leading-relaxed">
+        <b>云端免配置渲染</b>：本仓库已内置 <code class="px-1 py-0.5 bg-white border rounded">.github/workflows/manim-render.yml</code>（基于官方 <code class="px-1 py-0.5 bg-white border rounded">manimcommunity/manim:stable</code> 镜像 + 中文字体与 JetBrains Mono）。公开仓库免费无限时长，渲染完成后自动产出 <b>MP4 Artifact</b>（可选同步到 GitHub Releases 获取永久直链）。
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">选择已有 Manim 脚本</label>
+          <select id="manimSceneSelect" class="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white text-xs">
+            <option value="data/manim_scenes/demo_ftc_k_system.py">示例: 微积分基本定理 (demo_ftc_k_system.py)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">清晰度</label>
+          <select id="manimQualitySelect" class="w-full border border-slate-300 rounded-md px-2 py-1.5 bg-white text-xs">
+            <option value="h" selected>1080p60 高清 (-qh)</option>
+            <option value="m">720p30 标清 (-qm，更快)</option>
+            <option value="l">480p15 预览 (-ql，最快)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">脚本路径（仓库内相对路径）</label>
+          <input id="manimScenePath" type="text" value="data/manim_scenes/demo_ftc_k_system.py"
+            class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">指定 Scene 类名（可选，留空渲染全部）</label>
+          <input id="manimSceneClass" type="text" placeholder="如 KSystemFTCDemo"
+            class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block font-semibold text-slate-700 mb-1">
+          GitHub PAT（可选，需 <code class="px-1 bg-slate-100 rounded">actions:write</code>，仅保存在本机浏览器 localStorage）
+        </label>
+        <input id="manimGhPat" type="password" placeholder="留空则点击云端按钮直接跳转到 GitHub Actions 手动点 Run workflow"
+          class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono" />
+      </div>
+
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input id="manimPublishRelease" type="checkbox" class="rounded border-slate-300 text-rose-600" />
+        <span>同步发布到 GitHub Release (<code class="px-1 bg-slate-100 rounded">manim-renders</code>) 以获取永久 MP4 直链</span>
+      </label>
+
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <button id="triggerGhManimBtn" class="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shadow-sm transition">
+          🚀 触发 GitHub Actions 云端渲染
+        </button>
+        <button id="triggerLocalManimBtn" class="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs transition">
+          🖥️ Docker 本地渲染
+        </button>
+        <a href="https://github.com/cautonwong/k-system/actions/workflows/manim-render.yml" target="_blank" rel="noopener noreferrer"
+          class="ml-auto text-xs text-sky-700 hover:underline font-medium">查看 Actions 渲染队列 ↗</a>
+      </div>
+
+      <div id="manimStatusBox" class="hidden p-2.5 rounded-lg border text-xs leading-relaxed"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function initKSystemMultiSubjectAndManim() {
+  const GH_REPO = "cautonwong/k-system";
+  const GH_WORKFLOW = "manim-render.yml";
+  const GH_PAT_KEY = "ksystem_gh_pat_v1";
+
+  // --- 1. Multi-Subject Switcher ---
+  const subjSelect = document.getElementById("subjectSelect");
+  const subOverlay = document.getElementById("subjectExplorerOverlay");
+  const subTitle = document.getElementById("subExpTitle");
+  const subStats = document.getElementById("subExpStats");
+  const subSvg = document.getElementById("subExpSvg");
+  const subDetail = document.getElementById("subExpDetail");
+
+  async function loadSubjectsList() {
+    if (!subjSelect) return;
+    try {
+      const res = await fetch("/api/subjects");
+      if (!res.ok) return;
+      const list = await res.json();
+      if (!Array.isArray(list) || !list.length) return;
+      subjSelect.innerHTML = list.map(s => {
+        const label = s.slug === "math-1981-exp"
+          ? `学科: 数学·实验教材 (${s.node_count})`
+          : `学科: ${s.name} (${s.node_count})`;
+        return `<option value="${s.slug}">${label}</option>`;
+      }).join("");
+    } catch (_) {
+      // Static GitHub Pages mode: keep built-in default option silently
+    }
+  }
+
+  function renderImportedSubjectGraph(data) {
+    const nodes = data.nodes || [];
+    const edges = data.edges || [];
+    subTitle.textContent = data.subject?.name || "学科图谱";
+    subStats.textContent = `${nodes.length} 知识点 · ${edges.length} 条演绎边`;
+    subDetail.innerHTML = "点击左侧任意知识点节点查看上下游演绎关系。";
+
+    const cols = Math.max(2, Math.ceil(Math.sqrt(nodes.length || 1)));
+    const w = Math.max(680, cols * 220 + 80);
+    const rows = Math.ceil((nodes.length || 1) / cols);
+    const h = Math.max(400, rows * 110 + 80);
+    subSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+
+    const pos = {};
+    nodes.forEach((n, i) => {
+      const c = i % cols;
+      const r = Math.floor(i / cols);
+      pos[n.id] = { x: 110 + c * 220, y: 65 + r * 110 };
+    });
+
+    const edgeLines = edges.map(e => {
+      const a = pos[e.source], b = pos[e.target];
+      if (!a || !b) return "";
+      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="4 2" />`;
+    }).join("");
+
+    const nodeBoxes = nodes.map(n => {
+      const p = pos[n.id];
+      const shortTitle = (n.title || `KP ${n.id}`).slice(0, 14);
+      return `<g class="cursor-pointer sub-node-g" data-id="${n.id}">
+        <rect x="${p.x - 86}" y="${p.y - 24}" width="172" height="48" rx="8" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.6" />
+        <text x="${p.x}" y="${p.y - 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#4338CA">KP ${n.id}</text>
+        <text x="${p.x}" y="${p.y + 14}" text-anchor="middle" font-size="11" fill="#1E293B">${shortTitle}</text>
+      </g>`;
+    }).join("");
+
+    subSvg.innerHTML = edgeLines + nodeBoxes;
+    subSvg.querySelectorAll(".sub-node-g").forEach(g => {
+      g.addEventListener("click", () => {
+        const nid = Number(g.getAttribute("data-id"));
+        const node = nodes.find(x => x.id === nid);
+        if (!node) return;
+        const ups = edges.filter(e => e.target === nid).map(e => `KP ${e.source}`);
+        const dns = edges.filter(e => e.source === nid).map(e => `KP ${e.target}`);
+        subDetail.innerHTML = `
+          <div class="font-bold text-sm text-indigo-800">KP ${node.id} · ${node.title}</div>
+          <div class="text-slate-500">${node.vol_label || ""} ${node.chapter || ""}</div>
+          <div class="pt-2"><b>上游依赖：</b>${ups.length ? ups.join(", ") : "无（根节点）"}</div>
+          <div><b>下游推论：</b>${dns.length ? dns.join(", ") : "无"}</div>
+        `;
+      });
+    });
+  }
+
+  subjSelect?.addEventListener("change", async () => {
+    const slug = subjSelect.value;
+    if (slug === "math-1981-exp") {
+      subOverlay?.classList.add("hidden");
+      return;
+    }
+    try {
+      const res = await fetch(`/api/subjects/${encodeURIComponent(slug)}/graph`);
+      if (!res.ok) throw new Error("加载学科图谱失败");
+      const data = await res.json();
+      renderImportedSubjectGraph(data);
+      subOverlay?.classList.remove("hidden");
+    } catch (err) {
+      alert(err.message || "无法加载该学科图谱");
+      subjSelect.value = "math-1981-exp";
+    }
+  });
+
+  document.getElementById("closeSubExpBtn")?.addEventListener("click", () => {
+    subOverlay?.classList.add("hidden");
+    if (subjSelect) subjSelect.value = "math-1981-exp";
+  });
+
+  loadSubjectsList();
+
+  // --- 2. Manim Cloud & Local Render Modal ---
+  const manimModal = document.getElementById("manimModal");
+  const sceneSelect = document.getElementById("manimSceneSelect");
+  const scenePathInput = document.getElementById("manimScenePath");
+  const sceneClassInput = document.getElementById("manimSceneClass");
+  const qualitySelect = document.getElementById("manimQualitySelect");
+  const patInput = document.getElementById("manimGhPat");
+  const publishCb = document.getElementById("manimPublishRelease");
+  const statusBox = document.getElementById("manimStatusBox");
+
+  function setManimStatus(htmlMsg, tone) {
+    if (!statusBox) return;
+    statusBox.className = "p-2.5 rounded-lg border text-xs leading-relaxed " + (
+      tone === "ok"
+        ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+        : tone === "err"
+          ? "bg-rose-50 border-rose-200 text-rose-900"
+          : "bg-sky-50 border-sky-200 text-sky-900"
+    );
+    statusBox.innerHTML = htmlMsg;
+    statusBox.classList.remove("hidden");
+  }
+
+  async function refreshManimScenes() {
+    try {
+      const res = await fetch("/api/manim/scenes");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.scenes) && data.scenes.length && sceneSelect) {
+        sceneSelect.innerHTML = data.scenes.map(s =>
+          `<option value="${s.path}">${s.subject_slug} / ${s.filename}</option>`
+        ).join("");
+        scenePathInput.value = data.scenes[0].path;
+      }
+    } catch (_) {
+      // Static GitHub Pages mode: keep default demo scene
+    }
+  }
+
+  document.getElementById("openManimBtn")?.addEventListener("click", () => {
+    try {
+      const savedPat = localStorage.getItem(GH_PAT_KEY);
+      if (savedPat && patInput) patInput.value = savedPat;
+    } catch (_) {}
+    statusBox?.classList.add("hidden");
+    refreshManimScenes();
+    manimModal?.classList.remove("hidden");
+  });
+
+  document.getElementById("closeManimModalBtn")?.addEventListener("click", () => {
+    manimModal?.classList.add("hidden");
+  });
+
+  sceneSelect?.addEventListener("change", () => {
+    if (scenePathInput) scenePathInput.value = sceneSelect.value;
+  });
+
+  document.getElementById("triggerGhManimBtn")?.addEventListener("click", async () => {
+    const scenePath = (scenePathInput?.value || "").trim() || "data/manim_scenes/demo_ftc_k_system.py";
+    const sceneClass = (sceneClassInput?.value || "").trim();
+    const quality = qualitySelect?.value || "h";
+    const publishRelease = !!publishCb?.checked;
+    const pat = (patInput?.value || "").trim();
+    const actionsUrl = `https://github.com/${GH_REPO}/actions/workflows/${GH_WORKFLOW}`;
+
+    if (pat) {
+      try { localStorage.setItem(GH_PAT_KEY, pat); } catch (_) {}
+      setManimStatus("正在向 GitHub Actions 发送云端渲染请求…", "info");
+      try {
+        const res = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${GH_WORKFLOW}/dispatches`, {
+          method: "POST",
+          headers: {
+            "Accept": "application/vnd.github+json",
+            "Authorization": `Bearer ${pat}`,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            ref: "main",
+            inputs: {
+              scene_path: scenePath,
+              scene_class: sceneClass,
+              quality: quality,
+              publish_release: String(publishRelease)
+            }
+          })
+        });
+        if (res.status === 204 || res.ok) {
+          setManimStatus(
+            `✓ 已成功触发 GitHub Actions 云端渲染！<br>脚本：<code>${scenePath}</code>（-q${quality}）<br>` +
+            `<a href="${actionsUrl}" target="_blank" rel="noopener noreferrer" class="underline font-bold">点击查看实时渲染进度并下载 MP4 ↗</a>`,
+            "ok"
+          );
+          return;
+        }
+        const errTxt = await res.text();
+        setManimStatus(`GitHub API 返回 ${res.status}：${errTxt.slice(0, 220)}`, "err");
+        return;
+      } catch (err) {
+        setManimStatus(`直连 GitHub API 失败：${err.message}`, "err");
+        return;
+      }
+    }
+
+    // Try Docker backend GITHUB_TOKEN if available, else open Actions page directly
+    try {
+      const r = await fetch("/api/manim/trigger-github", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scene_path: scenePath, scene_class: sceneClass, quality, publish_release: publishRelease })
+      });
+      if (r.ok) {
+        setManimStatus(
+          `✓ 已通过后端触发 GitHub Actions 云端渲染！<br>` +
+          `<a href="${actionsUrl}" target="_blank" rel="noopener noreferrer" class="underline font-bold">查看进度与下载 MP4 ↗</a>`,
+          "ok"
+        );
+        return;
+      }
+    } catch (_) {}
+
+    window.open(actionsUrl, "_blank", "noopener,noreferrer");
+    setManimStatus(
+      `已为你打开 GitHub Actions 页面：点击右上角 <b>Run workflow</b> 即可免 Token 云端渲染 <code>${scenePath}</code>（-q${quality}）。` +
+      ` 若想在页面内一键触发，可填入带 <code>actions:write</code> 权限的 PAT。`,
+      "info"
+    );
+  });
+
+  document.getElementById("triggerLocalManimBtn")?.addEventListener("click", async () => {
+    const scenePath = (scenePathInput?.value || "").trim() || "data/manim_scenes/demo_ftc_k_system.py";
+    const sceneClass = (sceneClassInput?.value || "").trim();
+    const quality = qualitySelect?.value || "m";
+    setManimStatus("正在请求 Docker 本地 Manim 渲染…", "info");
+    try {
+      const res = await fetch("/api/manim/render-local", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scene_path: scenePath, scene_class: sceneClass, quality })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setManimStatus(`提示：${data.detail || "本地渲染不可用"}`, "err");
+        return;
+      }
+      setManimStatus(`✓ 本地渲染任务已启动 (Job <code>${data.job_id}</code>)，完成后将保存在 <code>data/rendered/${data.job_id}/</code>。`, "ok");
+    } catch (_) {
+      setManimStatus("当前为 GitHub Pages 静态模式，无本地后端。请点击「🚀 触发 GitHub Actions 云端渲染」。", "info");
+    }
+  });
+})();
+</script>
+
 </body>
 </html>
