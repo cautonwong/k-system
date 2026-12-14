@@ -80,6 +80,7 @@
     <button id="openExportBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition" title="导出静态图谱 SVG/PNG 或打印 PDF">导出/打印</button>
     <button id="openExamBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition" title="一键组卷导出 Word (.docx)">一键出试卷</button>
     <button id="openIngestBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 transition" title="导入 PDF/EPUB 自动走全流程（含 Manim）">导入书本</button>
+    <button id="openLivebookBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 transition" title="打开 Livebook 交互活页实验室（借鉴 derekfuture/livebook）">📖 Livebook</button>
     <button id="openAiSetBtn" class="px-2 py-1 text-xs font-medium rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 transition" title="配置 AI 模型与 /阿基米德 对话参数">⚙ AI设置</button>
     <div class="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
       <button id="viewGraphBtn" class="pill-btn px-2.5 py-1 text-xs font-medium rounded bg-[#0D5EA6] text-white">全景演绎图</button>
@@ -1931,11 +1932,15 @@ tSvg.addEventListener("wheel", (e) => {
     <div class="p-4 space-y-3 text-xs text-slate-700">
       <div>
         <label class="block font-semibold mb-1">快速预设 Provider</label>
-        <div class="grid grid-cols-4 gap-1.5">
+        <div class="grid grid-cols-5 gap-1.5">
           <button type="button" data-ai-preset="openai" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">OpenAI</button>
           <button type="button" data-ai-preset="gemini" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">Gemini</button>
           <button type="button" data-ai-preset="deepseek" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">DeepSeek</button>
-          <button type="button" data-ai-preset="ollama" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">本地 Ollama</button>
+          <button type="button" data-ai-preset="openrouter" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">OpenRouter</button>
+          <button type="button" data-ai-preset="ollama" class="py-1.5 rounded border border-slate-200 hover:bg-sky-50 font-medium">本地Ollama</button>
+        </div>
+        <div class="mt-2 p-2 rounded bg-sky-50 border border-sky-200 text-[10.5px] text-sky-900 leading-relaxed">
+          <b>GitHub Pages 可直接配 Key 使用：</b>Key 仅保存在你当前浏览器的 <code>localStorage</code>（不上传仓库）。Gemini / OpenAI / DeepSeek / OpenRouter 支持浏览器直连；若遇自建中转或本地 Ollama 跨域拦截（CORS），使用本地 <code>docker compose up -d</code> 后端代理即可无限制调用。
         </div>
       </div>
       <div>
@@ -2025,6 +2030,7 @@ tSvg.addEventListener("wheel", (e) => {
     openai: { provider: "openai", base_url: "https://api.openai.com/v1", model_id: "gpt-4o-mini" },
     gemini: { provider: "gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model_id: "gemini-2.5-flash" },
     deepseek: { provider: "deepseek", base_url: "https://api.deepseek.com/v1", model_id: "deepseek-chat" },
+    openrouter: { provider: "openrouter", base_url: "https://openrouter.ai/api/v1", model_id: "google/gemini-2.5-flash" },
     ollama: { provider: "ollama", base_url: "http://localhost:11434/v1", model_id: "qwen2.5:14b" }
   };
 
@@ -2686,6 +2692,167 @@ tSvg.addEventListener("wheel", (e) => {
       });
     };
   }
+})();
+</script>
+
+<!-- Livebook Interactive Page Overlay Modal (Inspired by derekfuture/livebook & edu-live-studio) -->
+<div id="livebookModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-4">
+  <div class="bg-[#FAF7F0] rounded-xl shadow-2xl border border-amber-200 w-full max-w-3xl overflow-hidden">
+    <div class="px-4 py-3 bg-slate-900 text-amber-300 flex items-center justify-between">
+      <div class="font-bold text-sm">📖 Livebook 交互活页实验室 · 让课本活起来（当前锚定 <span id="lbKpBadge">KP 305</span>）</div>
+      <button id="closeLivebookModalBtn" class="text-slate-300 hover:text-white text-sm">✕</button>
+    </div>
+    <div class="p-4 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs text-slate-800">
+      <div class="md:col-span-3 bg-white border border-amber-200/80 rounded-lg p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-slate-900">示例活页：微积分基本定理（面积变化率 = 曲线高度）</span>
+          <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">f(t) = 0.15t² + 0.5</span>
+        </div>
+        <svg id="lbDemoSvg" viewBox="0 0 420 210" class="w-full h-48 bg-[#FCFBF7] border border-slate-200 rounded"></svg>
+        <div class="space-y-1.5 pt-1">
+          <div class="flex items-center justify-between text-[11px]">
+            <span>积分上限 <b>x = <span id="lbXVal">2.50</span></b></span>
+            <span>微增量 <b>Δx = <span id="lbDxVal">0.30</span></b>（拖小 Δx 逼近导数极限）</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <input id="lbXSlider" type="range" min="0.4" max="3.6" step="0.05" value="2.5" class="w-full accent-amber-600" />
+            <input id="lbDxSlider" type="range" min="0.02" max="0.8" step="0.02" value="0.3" class="w-full accent-sky-600" />
+          </div>
+          <div id="lbTelemetry" class="grid grid-cols-3 gap-2 text-center text-[10.5px] pt-1"></div>
+        </div>
+      </div>
+      <div class="md:col-span-2 bg-white border border-slate-200 rounded-lg p-3 flex flex-col justify-between space-y-3">
+        <div class="space-y-2">
+          <div class="font-bold text-slate-900">挂接本地课本 PDF 页码（版权安全）</div>
+          <p class="text-[11px] text-slate-600 leading-relaxed">借鉴 <code>derekfuture/livebook</code>：仓库不存版权书页，仅记录 <b>k 点 ↔ 课本页码 ↔ 交互活页 slug</b> 的映射关系。</p>
+          <div>
+            <label class="block font-semibold mb-1 text-[11px]">原书页码 (page_num)</label>
+            <input id="lbPageInput" type="number" min="1" value="128" class="w-full px-2 py-1 border border-slate-300 rounded" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1 text-[11px]">活页组件标识 (lesson_slug)</label>
+            <input id="lbSlugInput" type="text" value="ftc-area-rate-lab" class="w-full px-2 py-1 border border-slate-300 rounded" />
+          </div>
+          <button id="saveLbBindBtn" class="w-full py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold">绑定到当前 k 点</button>
+          <div id="lbBindMsg" class="text-[10.5px] text-emerald-700 hidden"></div>
+        </div>
+        <div class="border-t border-slate-200 pt-2">
+          <div class="text-[10.5px] font-bold text-slate-500 mb-1">当前 k 点已挂载活页：</div>
+          <div id="lbLinkedList" class="text-[11px] text-slate-700 space-y-1">暂无自定义绑定（已加载默认示例活页）。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================================
+// k-system M5: Livebook Interactive Overlay Lab (FTC Live Demo + Page Binding)
+// ============================================================================
+(function initLivebookLab() {
+  const LB_KEY = "ksystem_livebook_binds_v1";
+  let lbStore = {};
+  try { const raw = localStorage.getItem(LB_KEY); if (raw) lbStore = JSON.parse(raw); } catch (_) {}
+
+  function f(t) { return 0.15 * t * t + 0.5; }
+  function F(x) { return 0.05 * x * x * x + 0.5 * x; } // exact antiderivative verified symbolically
+
+  function renderLbDemo() {
+    const svg = document.getElementById("lbDemoSvg");
+    if (!svg) return;
+    const x = Number(document.getElementById("lbXSlider").value);
+    const dx = Number(document.getElementById("lbDxSlider").value);
+    document.getElementById("lbXVal").textContent = x.toFixed(2);
+    document.getElementById("lbDxVal").textContent = dx.toFixed(2);
+
+    const mapX = t => 36 + (t / 4.2) * 365;
+    const mapY = y => 182 - (y / 3.4) * 155;
+
+    // Area path 0 -> x
+    let areaD = `M ${mapX(0)} ${mapY(0)} `;
+    for (let t = 0; t <= x + 0.001; t += 0.08) {
+      const ct = Math.min(t, x);
+      areaD += `L ${mapX(ct).toFixed(1)} ${mapY(f(ct)).toFixed(1)} `;
+    }
+    areaD += `L ${mapX(x).toFixed(1)} ${mapY(0)} Z`;
+
+    // Strip path x -> x+dx
+    const x2 = Math.min(4.1, x + dx);
+    let stripD = `M ${mapX(x).toFixed(1)} ${mapY(0)} L ${mapX(x).toFixed(1)} ${mapY(f(x)).toFixed(1)} L ${mapX(x2).toFixed(1)} ${mapY(f(x2)).toFixed(1)} L ${mapX(x2).toFixed(1)} ${mapY(0)} Z`;
+
+    // Curve path 0 -> 4.1
+    let curveD = "";
+    for (let t = 0; t <= 4.11; t += 0.1) {
+      curveD += (t === 0 ? "M " : "L ") + `${mapX(t).toFixed(1)} ${mapY(f(t)).toFixed(1)} `;
+    }
+
+    svg.innerHTML = `
+      <line x1="36" y1="182" x2="405" y2="182" stroke="#64748B" stroke-width="1.4" />
+      <line x1="36" y1="182" x2="36" y2="16" stroke="#64748B" stroke-width="1.4" />
+      <path d="${areaD}" fill="#BFDBFE" opacity="0.72" />
+      <path d="${stripD}" fill="#F59E0B" opacity="0.68" stroke="#D97706" stroke-width="1.2" />
+      <path d="${curveD}" fill="none" stroke="#0D5EA6" stroke-width="2.4" />
+      <circle cx="${mapX(x).toFixed(1)}" cy="${mapY(f(x)).toFixed(1)}" r="4.5" fill="#D97706" stroke="#FFFFFF" stroke-width="1.5" />
+      <text x="${mapX(x).toFixed(1)}" y="198" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">x=${x.toFixed(2)}</text>
+      <text x="44" y="28" fill="#0D5EA6" font-size="10" font-weight="700">y = f(t)</text>
+      <text x="${((mapX(0)+mapX(x))/2).toFixed(1)}" y="162" text-anchor="middle" fill="#1E3A8A" font-size="10.5" font-weight="700">F(x) = ${F(x).toFixed(3)}</text>
+    `;
+
+    const dF = F(x2) - F(x);
+    const ratio = dF / Math.max(0.001, x2 - x);
+    const fx = f(x);
+    document.getElementById("lbTelemetry").innerHTML = `
+      <div class="p-1.5 rounded bg-sky-50 border border-sky-200"><div class="text-slate-500">精确面积 F(x)</div><div class="font-bold text-[#0D5EA6]">${F(x).toFixed(3)}</div></div>
+      <div class="p-1.5 rounded bg-amber-50 border border-amber-200"><div class="text-slate-500">差商 ΔF / Δx</div><div class="font-bold text-amber-800">${ratio.toFixed(4)}</div></div>
+      <div class="p-1.5 rounded bg-emerald-50 border border-emerald-200"><div class="text-slate-500">边界高度 f(x)</div><div class="font-bold text-emerald-700">${fx.toFixed(4)}</div></div>
+    `;
+  }
+
+  function refreshLbList(kpId) {
+    const items = lbStore[String(kpId)] || [];
+    const el = document.getElementById("lbLinkedList");
+    if (!items.length) {
+      el.innerHTML = '<div class="text-slate-400">暂无自定义绑定（上方可实时体验示例活页）。</div>';
+      return;
+    }
+    el.innerHTML = items.map(it => `<div class="px-2 py-1 rounded bg-amber-50 border border-amber-200">p.${it.page_num} · <b>${it.lesson_slug}</b></div>`).join("");
+  }
+
+  document.getElementById("openLivebookBtn")?.addEventListener("click", () => {
+    const kpId = state.selectedId || 305;
+    document.getElementById("lbKpBadge").textContent = `KP ${kpId}`;
+    document.getElementById("lbBindMsg").classList.add("hidden");
+    renderLbDemo();
+    refreshLbList(kpId);
+    document.getElementById("livebookModal").classList.remove("hidden");
+  });
+
+  document.getElementById("closeLivebookModalBtn")?.addEventListener("click", () => {
+    document.getElementById("livebookModal").classList.add("hidden");
+  });
+  document.getElementById("lbXSlider")?.addEventListener("input", renderLbDemo);
+  document.getElementById("lbDxSlider")?.addEventListener("input", renderLbDemo);
+
+  document.getElementById("saveLbBindBtn")?.addEventListener("click", async () => {
+    const kpId = state.selectedId || 305;
+    const pageNum = Number(document.getElementById("lbPageInput").value) || 1;
+    const slug = document.getElementById("lbSlugInput").value.trim() || `kp${kpId}-lab`;
+    if (!lbStore[String(kpId)]) lbStore[String(kpId)] = [];
+    lbStore[String(kpId)].push({ page_num: pageNum, lesson_slug: slug });
+    try { localStorage.setItem(LB_KEY, JSON.stringify(lbStore)); } catch (_) {}
+    refreshLbList(kpId);
+    const msg = document.getElementById("lbBindMsg");
+    msg.textContent = `✓ 已将 p.${pageNum} (${slug}) 绑定至 KP ${kpId}（本地已保存）。`;
+    try {
+      const r = await fetch(`/api/livebook/math-1981-exp/${kpId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ page_num: pageNum, lesson_slug: slug })
+      });
+      if (r.ok) msg.textContent = `✓ 已同步写入本地浏览器与 Docker 数据库！`;
+    } catch (_) {}
+    msg.classList.remove("hidden");
+  });
 })();
 </script>
 </body>
