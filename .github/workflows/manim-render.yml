@@ -22,6 +22,25 @@ on:
           - h
           - m
           - l
+      enable_tts:
+        description: "是否自动合成免费中文配音 (edge-tts) 并音画合成"
+        required: false
+        default: true
+        type: boolean
+      tts_voice:
+        description: "中文配音音色 (edge-tts)"
+        required: false
+        default: "zh-CN-YunxiNeural"
+        type: choice
+        options:
+          - zh-CN-YunxiNeural
+          - zh-CN-XiaoxiaoNeural
+          - zh-CN-YunjianNeural
+      narration_text:
+        description: "可选：自定义旁白文稿（留空则自动读取同名 .txt 旁白文件）"
+        required: false
+        default: ""
+        type: string
       publish_release:
         description: "是否同步上传到 GitHub Release (tag: manim-renders) 获取永久 MP4 链接"
         required: false
@@ -43,12 +62,15 @@ jobs:
       - name: Checkout k-system repository
         uses: actions/checkout@v4
 
-      - name: Install CJK & JetBrains Mono fonts
+      - name: Install CJK, JetBrains Mono fonts & edge-tts
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             fonts-noto-cjk fonts-jetbrains-mono gh
           fc-cache -f
+          if [ "${{ inputs.enable_tts }}" = "true" ]; then
+            pip install --no-cache-dir -q edge-tts
+          fi
 
       - name: Validate scene file
         run: |
@@ -72,6 +94,78 @@ jobs:
             echo "::error::No MP4 video produced by Manim."
             exit 1
           fi
+
+      - name: Synthesize Chinese TTS & Mux Audio (Optional)
+        if: ${{ inputs.enable_tts }}
+        env:
+          SCENE_PATH: ${{ inputs.scene_path }}
+          TTS_VOICE: ${{ inputs.tts_voice }}
+          NARRATION_INPUT: ${{ inputs.narration_text }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, pathlib, subprocess, sys
+
+          scene_path = pathlib.Path(os.environ["SCENE_PATH"])
+          voice = os.environ.get("TTS_VOICE", "zh-CN-YunxiNeural")
+          text = os.environ.get("NARRATION_INPUT", "").strip()
+          if not text:
+              sidecar = scene_path.with_suffix(".txt")
+              if sidecar.is_file():
+                  text = sidecar.read_text(encoding="utf-8").strip()
+          if not text:
+              print("No narration text or sidecar .txt found; keeping silent MP4.")
+              sys.exit(0)
+
+          audio_path = pathlib.Path("narration.mp3")
+          vtt_path = pathlib.Path("narration.vtt")
+          try:
+              subprocess.run(
+                  [
+                      "edge-tts",
+                      "--voice", voice,
+                      "--text", text,
+                      "--write-media", str(audio_path),
+                      "--write-subtitles", str(vtt_path),
+                  ],
+                  check=True,
+                  timeout=120,
+              )
+          except Exception as exc:
+              print(f"::warning::edge-tts synthesis failed ({exc}); keeping silent MP4.")
+              sys.exit(0)
+
+          def probe_duration(path: pathlib.Path) -> float:
+              out = subprocess.check_output(
+                  [
+                      "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                      "-of", "default=noprint_wrappers=1:nokey=1", str(path)
+                  ],
+                  text=True,
+              ).strip()
+              return float(out) if out else 0.0
+
+          a_dur = probe_duration(audio_path)
+          for mp4 in sorted(pathlib.Path("rendered_mp4").glob("*.mp4")):
+              v_dur = probe_duration(mp4)
+              tmp_out = mp4.with_suffix(".muxed.mp4")
+              pad_sec = max(0.0, a_dur - v_dur + 0.4)
+              if pad_sec > 0.1:
+                  cmd = [
+                      "ffmpeg", "-y", "-i", str(mp4), "-i", str(audio_path),
+                      "-vf", f"tpad=stop_mode=clone:stop_duration={pad_sec:.2f}",
+                      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                      "-shortest", str(tmp_out),
+                  ]
+              else:
+                  cmd = [
+                      "ffmpeg", "-y", "-i", str(mp4), "-i", str(audio_path),
+                      "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                      str(tmp_out),
+                  ]
+              subprocess.run(cmd, check=True)
+              tmp_out.replace(mp4)
+              print(f"Muxed Chinese narration ({a_dur:.1f}s) onto {mp4.name} (video={v_dur:.1f}s, pad={pad_sec:.1f}s)")
+          PYEOF
 
       - name: Upload MP4 Artifacts
         uses: actions/upload-artifact@v4
@@ -102,6 +196,7 @@ jobs:
             echo ""
             echo "- **脚本**: \`${{ inputs.scene_path }}\`"
             echo "- **清晰度**: \`-q${{ inputs.quality }}\`"
+            echo "- **中文配音 (edge-tts)**: \`${{ inputs.enable_tts }}\` (\`${{ inputs.tts_voice }}\`)"
             echo "- **产物列表**:"
             for f in rendered_mp4/*.mp4; do
               sz=$(du -h "$f" | cut -f1)

@@ -21,6 +21,7 @@ ROOT_DIR = pathlib.Path(__file__).resolve().parents[3]
 DATA_DIR = ROOT_DIR / "data"
 GITHUB_REPO_DEFAULT = os.environ.get("KSYSTEM_GITHUB_REPO", "cautonwong/k-system")
 WORKFLOW_FILE = "manim-render.yml"
+RELEASE_TAG = "manim-renders"
 
 _LOCAL_JOBS: dict[str, dict] = {}
 _LOCAL_LOCK = threading.Lock()
@@ -30,6 +31,11 @@ class GitHubRenderRequest(BaseModel):
     scene_path: str = Field(default="data/manim_scenes/demo_ftc_k_system.py")
     scene_class: str = Field(default="")
     quality: Literal["h", "m", "l"] = Field(default="h")
+    enable_tts: bool = Field(default=True)
+    tts_voice: Literal[
+        "zh-CN-YunxiNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunjianNeural"
+    ] = Field(default="zh-CN-YunxiNeural")
+    narration_text: str = Field(default="")
     publish_release: bool = Field(default=False)
     github_token: str = Field(default="")
     repo: str = Field(default="")
@@ -67,6 +73,7 @@ def list_manim_scenes() -> dict:
                     "filename": py_file.name,
                     "subject_slug": subject_slug,
                     "size_bytes": py_file.stat().st_size,
+                    "has_narration_txt": py_file.with_suffix(".txt").is_file(),
                 }
             )
     return {
@@ -75,6 +82,53 @@ def list_manim_scenes() -> dict:
         "github_repo": GITHUB_REPO_DEFAULT,
         "workflow_file": WORKFLOW_FILE,
         "actions_url": f"https://github.com/{GITHUB_REPO_DEFAULT}/actions/workflows/{WORKFLOW_FILE}",
+    }
+
+
+@router.get("/releases")
+def list_manim_release_videos(repo: str = "") -> dict:
+    target_repo = (repo or GITHUB_REPO_DEFAULT).strip()
+    url = f"https://api.github.com/repos/{target_repo}/releases/tags/{RELEASE_TAG}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "k-system-backend/0.1",
+    }
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return {
+                "repo": target_repo,
+                "tag": RELEASE_TAG,
+                "videos": [],
+                "release_url": f"https://github.com/{target_repo}/releases/tag/{RELEASE_TAG}",
+            }
+        raise HTTPException(status_code=exc.code, detail=f"GitHub Release 查询失败 ({exc.code})") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"连接 GitHub Releases API 失败: {exc}") from exc
+
+    videos = [
+        {
+            "name": a["name"],
+            "download_url": a["browser_download_url"],
+            "size_bytes": a.get("size", 0),
+            "updated_at": a.get("updated_at", ""),
+        }
+        for a in payload.get("assets", [])
+        if str(a.get("name", "")).lower().endswith(".mp4")
+    ]
+    return {
+        "repo": target_repo,
+        "tag": RELEASE_TAG,
+        "videos": videos,
+        "release_url": payload.get("html_url", f"https://github.com/{target_repo}/releases/tag/{RELEASE_TAG}"),
     }
 
 
@@ -96,6 +150,9 @@ def trigger_github_render(req: GitHubRenderRequest) -> dict:
                 "scene_path": req.scene_path.strip(),
                 "scene_class": req.scene_class.strip(),
                 "quality": req.quality,
+                "enable_tts": str(req.enable_tts).lower(),
+                "tts_voice": req.tts_voice,
+                "narration_text": req.narration_text.strip(),
                 "publish_release": str(req.publish_release).lower(),
             },
         }
@@ -128,6 +185,7 @@ def trigger_github_render(req: GitHubRenderRequest) -> dict:
         "repo": repo,
         "scene_path": req.scene_path,
         "quality": req.quality,
+        "enable_tts": req.enable_tts,
         "actions_url": f"https://github.com/{repo}/actions/workflows/{WORKFLOW_FILE}",
     }
 

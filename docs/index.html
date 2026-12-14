@@ -2934,6 +2934,22 @@ tSvg.addEventListener("wheel", (e) => {
           class="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-mono" />
       </div>
 
+            <div class="p-2.5 rounded-lg bg-amber-50/60 border border-amber-200 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="flex items-center gap-2 cursor-pointer select-none font-semibold text-amber-950">
+            <input id="manimEnableTts" type="checkbox" checked class="rounded border-amber-400 text-amber-600" />
+            <span>启用免费中文配音 (edge-tts) 自动音画合成</span>
+          </label>
+          <select id="manimTtsVoice" class="border border-amber-300 rounded px-2 py-1 bg-white text-xs text-slate-800">
+            <option value="zh-CN-YunxiNeural" selected>云希（自然男声）</option>
+            <option value="zh-CN-XiaoxiaoNeural">晓晓（清晰女声）</option>
+            <option value="zh-CN-YunjianNeural">云健（沉稳解说）</option>
+          </select>
+        </div>
+        <textarea id="manimNarrationText" rows="2" placeholder="可选：自定义中文旁白文稿（留空则自动读取与脚本同名的 .txt 旁白文件，如 demo_ftc_k_system.txt）"
+          class="w-full border border-amber-200 rounded-md px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-amber-400"></textarea>
+      </div>
+
       <label class="flex items-center gap-2 cursor-pointer select-none">
         <input id="manimPublishRelease" type="checkbox" class="rounded border-slate-300 text-rose-600" />
         <span>同步发布到 GitHub Release (<code class="px-1 bg-slate-100 rounded">manim-renders</code>) 以获取永久 MP4 直链</span>
@@ -2951,6 +2967,17 @@ tSvg.addEventListener("wheel", (e) => {
       </div>
 
       <div id="manimStatusBox" class="hidden p-2.5 rounded-lg border text-xs leading-relaxed"></div>
+      <div class="pt-2 border-t border-slate-200 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-slate-800">☁️ 云端已渲染视频库（GitHub Releases: <code>manim-renders</code>）</span>
+          <button id="refreshManimRelBtn" class="px-2 py-0.5 text-[11px] rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">刷新列表</button>
+        </div>
+        <div id="manimReleaseList" class="space-y-1.5 text-xs text-slate-500">点击刷新或打开弹窗自动读取云端 MP4…</div>
+        <div id="manimPlayerWrap" class="hidden rounded-lg overflow-hidden bg-slate-950 border border-slate-300">
+          <div id="manimPlayerTitle" class="px-2.5 py-1 text-[11px] text-slate-200 bg-slate-900 font-mono truncate"></div>
+          <video id="manimReleasePlayer" controls class="w-full max-h-64 bg-black"></video>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -3149,6 +3176,9 @@ tSvg.addEventListener("wheel", (e) => {
               scene_path: scenePath,
               scene_class: sceneClass,
               quality: quality,
+              enable_tts: String(!!document.getElementById("manimEnableTts")?.checked),
+              tts_voice: document.getElementById("manimTtsVoice")?.value || "zh-CN-YunxiNeural",
+              narration_text: (document.getElementById("manimNarrationText")?.value || "").trim(),
               publish_release: String(publishRelease)
             }
           })
@@ -3175,7 +3205,7 @@ tSvg.addEventListener("wheel", (e) => {
       const r = await fetch("/api/manim/trigger-github", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scene_path: scenePath, scene_class: sceneClass, quality, publish_release: publishRelease })
+        body: JSON.stringify({ scene_path: scenePath, scene_class: sceneClass, quality, enable_tts: !!document.getElementById("manimEnableTts")?.checked, tts_voice: document.getElementById("manimTtsVoice")?.value || "zh-CN-YunxiNeural", narration_text: (document.getElementById("manimNarrationText")?.value || "").trim(), publish_release: publishRelease })
       });
       if (r.ok) {
         setManimStatus(
@@ -3216,6 +3246,75 @@ tSvg.addEventListener("wheel", (e) => {
       setManimStatus("当前为 GitHub Pages 静态模式，无本地后端。请点击「🚀 触发 GitHub Actions 云端渲染」。", "info");
     }
   });
+
+  // --- 3. Load GitHub Releases (manim-renders) MP4 library ---
+  const relListEl = document.getElementById("manimReleaseList");
+  const playerWrap = document.getElementById("manimPlayerWrap");
+  const playerTitle = document.getElementById("manimPlayerTitle");
+  const playerEl = document.getElementById("manimReleasePlayer");
+
+  function renderReleaseVideos(videos) {
+    if (!relListEl) return;
+    if (!videos || !videos.length) {
+      relListEl.innerHTML = `<div class="p-2 rounded bg-slate-50 border border-dashed border-slate-300 text-slate-500">
+        暂无已发布的云端 MP4。勾选上方「同步发布到 GitHub Release」并触发一次渲染后，视频会自动出现在这里供直接播放。
+      </div>`;
+      return;
+    }
+    relListEl.innerHTML = videos.map((v, i) => {
+      const mb = ((v.size_bytes || 0) / (1024 * 1024)).toFixed(2);
+      return `<div class="flex items-center justify-between gap-2 p-2 rounded border border-slate-200 bg-slate-50/70">
+        <div class="truncate font-mono text-slate-800" title="${v.name}">🎞️ ${v.name} <span class="text-slate-400">(${mb} MB)</span></div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button class="manim-play-btn px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-medium" data-idx="${i}">▶ 播放</button>
+          <a href="${v.download_url}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px]">下载</a>
+        </div>
+      </div>`;
+    }).join("");
+    relListEl.querySelectorAll(".manim-play-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const v = videos[Number(btn.getAttribute("data-idx"))];
+        if (!v || !playerEl) return;
+        playerTitle.textContent = v.name;
+        playerEl.src = v.download_url;
+        playerWrap?.classList.remove("hidden");
+        playerEl.play().catch(() => {});
+      });
+    });
+  }
+
+  async function refreshManimReleases() {
+    if (!relListEl) return;
+    relListEl.textContent = "正在读取 GitHub Releases (manim-renders)…";
+    try {
+      const r = await fetch("/api/manim/releases");
+      if (r.ok) {
+        const d = await r.json();
+        renderReleaseVideos(d.videos || []);
+        return;
+      }
+    } catch (_) {}
+    try {
+      const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/tags/manim-renders`, {
+        headers: { "Accept": "application/vnd.github+json" }
+      });
+      if (r.status === 404) {
+        renderReleaseVideos([]);
+        return;
+      }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const videos = (d.assets || [])
+        .filter(a => String(a.name || "").toLowerCase().endsWith(".mp4"))
+        .map(a => ({ name: a.name, download_url: a.browser_download_url, size_bytes: a.size || 0 }));
+      renderReleaseVideos(videos);
+    } catch (err) {
+      relListEl.textContent = `暂无法读取云端视频列表（${err.message}）。`;
+    }
+  }
+
+  document.getElementById("refreshManimRelBtn")?.addEventListener("click", refreshManimReleases);
+  document.getElementById("openManimBtn")?.addEventListener("click", refreshManimReleases);
 })();
 </script>
 
