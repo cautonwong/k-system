@@ -2153,6 +2153,9 @@ tSvg.addEventListener("wheel", (e) => {
     return text;
   }
 
+  window.ksCallDirectLlm = callDirectLlm;
+  window.ksGetAiConfig = () => ksAiConfig;
+
   // Wire close buttons for all modals
   document.querySelectorAll("[data-close-modal]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -2782,13 +2785,21 @@ tSvg.addEventListener("wheel", (e) => {
 
 <!-- Livebook Interactive Page Overlay Modal (Inspired by derekfuture/livebook & edu-live-studio) -->
 <div id="livebookModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-4">
-  <div class="bg-[#FAF7F0] rounded-xl shadow-2xl border border-amber-200 w-full max-w-3xl overflow-hidden">
+  <div class="bg-[#FAF7F0] rounded-xl shadow-2xl border border-amber-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
     <div class="px-4 py-3 bg-slate-900 text-amber-300 flex items-center justify-between">
       <div class="font-bold text-sm">📖 Livebook 交互活页实验室 · 让课本活起来（当前锚定 <span id="lbKpBadge">KP 305</span>）</div>
       <button id="closeLivebookModalBtn" class="text-slate-300 hover:text-white text-sm">✕</button>
     </div>
-    <div class="p-4 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs text-slate-800">
-      <div class="md:col-span-3 bg-white border border-amber-200/80 rounded-lg p-3 space-y-2">
+    <div class="p-4 grid grid-cols-1 md:grid-cols-5 gap-4 text-xs text-slate-800 overflow-y-auto">
+      <div class="md:col-span-3 bg-white border border-amber-200/80 rounded-lg p-3 space-y-2.5">
+        <div class="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+          <button data-lb-tab="ftc" class="lb-tab-btn px-2 py-1 rounded text-[11px] font-semibold bg-amber-600 text-white">📈 微积分 (FTC)</button>
+          <button data-lb-tab="ellipse" class="lb-tab-btn px-2 py-1 rounded text-[11px] font-semibold text-slate-600 hover:text-slate-900">🪐 椭圆焦点弦</button>
+          <button data-lb-tab="vector" class="lb-tab-btn px-2 py-1 rounded text-[11px] font-semibold text-slate-600 hover:text-slate-900">🧭 向量数量积</button>
+          <button data-lb-tab="studio" class="lb-tab-btn px-2 py-1 rounded text-[11px] font-semibold text-indigo-700 hover:text-indigo-900">✨ AI 现场生成</button>
+        </div>
+
+        <div id="lbPaneFtc" class="space-y-2">
         <div class="flex items-center justify-between">
           <span class="font-bold text-slate-900">示例活页：微积分基本定理（面积变化率 = 曲线高度）</span>
           <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">f(t) = 0.15t² + 0.5</span>
@@ -2804,6 +2815,56 @@ tSvg.addEventListener("wheel", (e) => {
             <input id="lbDxSlider" type="range" min="0.02" max="0.8" step="0.02" value="0.3" class="w-full accent-sky-600" />
           </div>
           <div id="lbTelemetry" class="grid grid-cols-3 gap-2 text-center text-[10.5px] pt-1"></div>
+        </div>
+        </div>
+
+        <!-- Lab 2: Ellipse Focus & Eccentricity -->
+        <div id="lbPaneEllipse" class="hidden space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-900">解析几何活页：椭圆定义与焦点弦守恒</span>
+            <span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[10px] font-semibold">|PF₁| + |PF₂| = 2a</span>
+          </div>
+          <svg id="lbEllipseSvg" viewBox="0 0 420 210" class="w-full h-48 bg-[#FCFBF7] border border-slate-200 rounded"></svg>
+          <div class="grid grid-cols-3 gap-2 text-[11px]">
+            <label>半长轴 <b>a=<span id="lbEllAVal">140</span></b><input id="lbEllA" type="range" min="90" max="175" value="140" class="w-full accent-indigo-600" /></label>
+            <label>半短轴 <b>b=<span id="lbEllBVal">82</span></b><input id="lbEllB" type="range" min="40" max="90" value="82" class="w-full accent-emerald-600" /></label>
+            <label>动点角 <b>θ=<span id="lbEllTVal">48°</span></b><input id="lbEllT" type="range" min="0" max="360" value="48" class="w-full accent-amber-600" /></label>
+          </div>
+          <div id="lbEllipseTelemetry" class="grid grid-cols-3 gap-2 text-center text-[10.5px]"></div>
+        </div>
+
+        <!-- Lab 3: Vector Dot Product & Projection -->
+        <div id="lbPaneVector" class="hidden space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-900">向量活页：平面向量数量积与几何投影</span>
+            <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-semibold">a·b = |a||b|cosθ</span>
+          </div>
+          <svg id="lbVectorSvg" viewBox="0 0 420 210" class="w-full h-48 bg-[#FCFBF7] border border-slate-200 rounded"></svg>
+          <div class="grid grid-cols-3 gap-2 text-[11px]">
+            <label>|a| = <b><span id="lbVecAVal">4.0</span></b><input id="lbVecA" type="range" min="1" max="5" step="0.2" value="4.0" class="w-full accent-sky-600" /></label>
+            <label>|b| = <b><span id="lbVecBVal">3.2</span></b><input id="lbVecB" type="range" min="1" max="5" step="0.2" value="3.2" class="w-full accent-rose-600" /></label>
+            <label>夹角 <b>θ=<span id="lbVecTVal">42°</span></b><input id="lbVecT" type="range" min="0" max="180" value="42" class="w-full accent-amber-600" /></label>
+          </div>
+          <div id="lbVectorTelemetry" class="grid grid-cols-3 gap-2 text-center text-[10.5px]"></div>
+        </div>
+
+        <!-- Lab 4: Live Studio AI Interactive Lab Generator -->
+        <div id="lbPaneStudio" class="hidden space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-indigo-950">✨ Live Studio · 为当前 KP 现场生成交互实验（GitHub Pages 可用）</span>
+            <select id="lbStudioTrack" class="border border-indigo-300 rounded px-2 py-0.5 bg-white text-[11px]">
+              <option value="2d">2D 交互 SVG/Canvas 画板</option>
+              <option value="3d">Three.js 3D 交互实验台</option>
+              <option value="quiz">概念拆解 + 反直觉测验卡</option>
+            </select>
+          </div>
+          <div class="flex gap-1.5">
+            <input id="lbStudioPrompt" type="text" placeholder="可选补充要求（如：加两个滑块实时展示极值点变化）" class="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-md text-xs" />
+            <button id="lbStudioGenBtn" class="px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shrink-0">✨ 生成实验</button>
+            <button id="lbStudioExportBtn" class="hidden px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs shrink-0">💾 导出HTML</button>
+          </div>
+          <div id="lbStudioStatus" class="hidden p-2 rounded border text-[11px]"></div>
+          <iframe id="lbAiSandboxFrame" sandbox="allow-scripts" class="w-full h-64 rounded-lg border border-slate-300 bg-white"></iframe>
         </div>
       </div>
       <div class="md:col-span-2 bg-white border border-slate-200 rounded-lg p-3 flex flex-col justify-between space-y-3">
@@ -3717,6 +3778,227 @@ tSvg.addEventListener("wheel", (e) => {
     modal?.classList.add("hidden");
     if (typeof selectNode === "function") selectNode(currentKp.id);
     document.getElementById("tabAiBtn")?.click();
+  });
+})();
+</script>
+
+
+<script>
+(function initKSystemLivebookStudio() {
+  const GEN_STORE_KEY = "ksystem_livebook_gen_v1";
+  let genStore = {};
+  try { genStore = JSON.parse(localStorage.getItem(GEN_STORE_KEY) || "{}"); } catch (_) { genStore = {}; }
+
+  const panes = {
+    ftc: document.getElementById("lbPaneFtc"),
+    ellipse: document.getElementById("lbPaneEllipse"),
+    vector: document.getElementById("lbPaneVector"),
+    studio: document.getElementById("lbPaneStudio")
+  };
+
+  function switchLbTab(tabKey) {
+    Object.entries(panes).forEach(([k, el]) => {
+      if (el) el.classList.toggle("hidden", k !== tabKey);
+    });
+    document.querySelectorAll(".lb-tab-btn").forEach(btn => {
+      const active = btn.getAttribute("data-lb-tab") === tabKey;
+      btn.className = "lb-tab-btn px-2 py-1 rounded text-[11px] font-semibold transition " + (
+        active
+          ? (tabKey === "studio" ? "bg-indigo-600 text-white" : "bg-amber-600 text-white")
+          : "text-slate-600 hover:text-slate-900"
+      );
+    });
+    if (tabKey === "ellipse") renderEllipseLab();
+    if (tabKey === "vector") renderVectorLab();
+    if (tabKey === "studio") loadSavedStudioLab();
+  }
+
+  document.querySelectorAll(".lb-tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => switchLbTab(btn.getAttribute("data-lb-tab")));
+  });
+
+  // --- Lab 2: Ellipse Focus & Eccentricity ---
+  function renderEllipseLab() {
+    const svg = document.getElementById("lbEllipseSvg");
+    if (!svg) return;
+    let a = Number(document.getElementById("lbEllA")?.value || 140);
+    let b = Number(document.getElementById("lbEllB")?.value || 82);
+    if (b >= a) b = a - 6;
+    const deg = Number(document.getElementById("lbEllT")?.value || 48);
+    const rad = deg * Math.PI / 180;
+    const cx = 210, cy = 105;
+    const c = Math.sqrt(Math.max(0, a * a - b * b));
+    const px = cx + a * Math.cos(rad);
+    const py = cy - b * Math.sin(rad);
+    const f1x = cx - c, f2x = cx + c;
+    const d1 = Math.hypot(px - f1x, py - cy);
+    const d2 = Math.hypot(px - f2x, py - cy);
+    const e = c / a;
+
+    document.getElementById("lbEllAVal").textContent = String(a);
+    document.getElementById("lbEllBVal").textContent = String(b);
+    document.getElementById("lbEllTVal").textContent = `${deg}°`;
+
+    svg.innerHTML = `
+      <line x1="20" y1="${cy}" x2="400" y2="${cy}" stroke="#CBD5E1" stroke-width="1" />
+      <line x1="${cx}" y1="12" x2="${cx}" y2="198" stroke="#CBD5E1" stroke-width="1" />
+      <ellipse cx="${cx}" cy="${cy}" rx="${a}" ry="${b}" fill="#EEF2FF" fill-opacity="0.45" stroke="#4F46E5" stroke-width="2.2" />
+      <line x1="${f1x}" y1="${cy}" x2="${px}" y2="${py}" stroke="#D97706" stroke-width="2" />
+      <line x1="${f2x}" y1="${cy}" x2="${px}" y2="${py}" stroke="#059669" stroke-width="2" />
+      <circle cx="${f1x}" cy="${cy}" r="4.5" fill="#D97706" />
+      <circle cx="${f2x}" cy="${cy}" r="4.5" fill="#059669" />
+      <circle cx="${px}" cy="${py}" r="5.5" fill="#1E293B" />
+      <text x="${f1x - 10}" y="${cy + 16}" font-size="11" fill="#B45309" font-weight="bold">F₁</text>
+      <text x="${f2x - 4}" y="${cy + 16}" font-size="11" fill="#047857" font-weight="bold">F₂</text>
+      <text x="${px + 8}" y="${py - 6}" font-size="11" fill="#0F172A" font-weight="bold">P</text>
+    `;
+    document.getElementById("lbEllipseTelemetry").innerHTML = `
+      <div class="p-1.5 rounded bg-amber-50 border border-amber-200">|PF₁|+|PF₂|<br><b class="text-amber-900">${(d1 + d2).toFixed(1)} = 2a (${(2 * a).toFixed(1)})</b></div>
+      <div class="p-1.5 rounded bg-indigo-50 border border-indigo-200">离心率 e = c/a<br><b class="text-indigo-900">${e.toFixed(3)}</b></div>
+      <div class="p-1.5 rounded bg-emerald-50 border border-emerald-200">焦距 2c<br><b class="text-emerald-900">${(2 * c).toFixed(1)}</b></div>
+    `;
+  }
+  ["lbEllA", "lbEllB", "lbEllT"].forEach(id => document.getElementById(id)?.addEventListener("input", renderEllipseLab));
+
+  // --- Lab 3: Vector Dot Product & Projection ---
+  function renderVectorLab() {
+    const svg = document.getElementById("lbVectorSvg");
+    if (!svg) return;
+    const lenA = Number(document.getElementById("lbVecA")?.value || 4.0);
+    const lenB = Number(document.getElementById("lbVecB")?.value || 3.2);
+    const deg = Number(document.getElementById("lbVecT")?.value || 42);
+    const rad = deg * Math.PI / 180;
+    const ox = 150, oy = 155, scale = 42;
+    const ax = ox + lenA * scale, ay = oy;
+    const bx = ox + lenB * scale * Math.cos(rad), by = oy - lenB * scale * Math.sin(rad);
+    const proj = lenB * Math.cos(rad);
+    const px = ox + proj * scale;
+    const dot = lenA * lenB * Math.cos(rad);
+
+    document.getElementById("lbVecAVal").textContent = lenA.toFixed(1);
+    document.getElementById("lbVecBVal").textContent = lenB.toFixed(1);
+    document.getElementById("lbVecTVal").textContent = `${deg}°`;
+
+    svg.innerHTML = `
+      <line x1="20" y1="${oy}" x2="400" y2="${oy}" stroke="#CBD5E1" stroke-width="1" />
+      <line x1="${ox}" y1="15" x2="${ox}" y2="195" stroke="#CBD5E1" stroke-width="1" />
+      <line x1="${ox}" y1="${oy}" x2="${px}" y2="${oy}" stroke="#059669" stroke-width="5" stroke-opacity="0.5" />
+      <line x1="${bx}" y1="${by}" x2="${px}" y2="${oy}" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 3" />
+      <line x1="${ox}" y1="${oy}" x2="${ax}" y2="${ay}" stroke="#0284C7" stroke-width="3" />
+      <line x1="${ox}" y1="${oy}" x2="${bx}" y2="${by}" stroke="#E11D48" stroke-width="3" />
+      <circle cx="${ax}" cy="${ay}" r="4" fill="#0284C7" />
+      <circle cx="${bx}" cy="${by}" r="4" fill="#E11D48" />
+      <text x="${ax + 6}" y="${ay + 4}" font-size="11" fill="#0369A1" font-weight="bold">a</text>
+      <text x="${bx + 6}" y="${by - 4}" font-size="11" fill="#BE123C" font-weight="bold">b</text>
+      <text x="${(ox + px) / 2}" y="${oy + 16}" font-size="10.5" fill="#047857" text-anchor="middle">投影 ${proj.toFixed(2)}</text>
+    `;
+    document.getElementById("lbVectorTelemetry").innerHTML = `
+      <div class="p-1.5 rounded bg-sky-50 border border-sky-200">数量积 a·b<br><b class="text-sky-900">${dot.toFixed(2)}</b></div>
+      <div class="p-1.5 rounded bg-emerald-50 border border-emerald-200">b 在 a 上投影<br><b class="text-emerald-900">${proj.toFixed(2)}</b></div>
+      <div class="p-1.5 rounded bg-amber-50 border border-amber-200">夹角判定<br><b class="text-amber-900">${deg === 90 ? "正交 (⊥)" : (dot > 0 ? "锐角 (>0)" : "钝角 (<0)")}</b></div>
+    `;
+  }
+  ["lbVecA", "lbVecB", "lbVecT"].forEach(id => document.getElementById(id)?.addEventListener("input", renderVectorLab));
+
+  // --- Lab 4: Live Studio AI Interactive Lab Generator ---
+  const frameEl = document.getElementById("lbAiSandboxFrame");
+  const statusEl = document.getElementById("lbStudioStatus");
+  const exportBtn = document.getElementById("lbStudioExportBtn");
+
+  function setStudioStatus(msg, tone) {
+    if (!statusEl) return;
+    statusEl.className = "p-2 rounded border text-[11px] " + (
+      tone === "ok" ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+      : tone === "err" ? "bg-rose-50 border-rose-200 text-rose-900"
+      : "bg-indigo-50 border-indigo-200 text-indigo-900"
+    );
+    statusEl.textContent = msg;
+    statusEl.classList.remove("hidden");
+  }
+
+  function loadSavedStudioLab() {
+    const kpId = String(state.selectedId || 305);
+    const saved = genStore[kpId];
+    if (saved && frameEl) {
+      frameEl.srcdoc = saved;
+      exportBtn?.classList.remove("hidden");
+      setStudioStatus(`已加载本机缓存的 KP ${kpId} 交互实验页（可直接操作或点击「✨ 生成实验」重新生成）。`, "ok");
+    } else if (frameEl) {
+      frameEl.srcdoc = `<!DOCTYPE html><html><body style="font-family:system-ui,sans-serif;padding:24px;color:#475569;background:#F8FAFC;text-align:center;">
+        <h3 style="color:#1E293B;margin-bottom:8px;">✨ edu-live-studio 浏览器端实验沙箱</h3>
+        <p style="font-size:13px;">点击上方 <b>「✨ 生成实验」</b>，将使用你在「⚙ AI设置」中配置的模型，针对当前 <b>KP ${kpId}</b> 现场生成一个可拖动滑块的单文件交互实验并直接在此运行。</p>
+      </body></html>`;
+      exportBtn?.classList.add("hidden");
+      statusEl?.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("lbStudioGenBtn")?.addEventListener("click", async () => {
+    const kpId = state.selectedId || 305;
+    const node = (typeof NODE_MAP !== "undefined" && NODE_MAP.get(kpId)) || { id: kpId, t: `KP ${kpId}`, vn: "", ch: "" };
+    const track = document.getElementById("lbStudioTrack")?.value || "2d";
+    const extra = (document.getElementById("lbStudioPrompt")?.value || "").trim();
+    const cfg = typeof window.ksGetAiConfig === "function" ? window.ksGetAiConfig() : {};
+
+    setStudioStatus(`正在按 edu-live-studio 规范为 KP ${kpId}《${node.t}》生成交互实验页…`, "info");
+    const sysPrompt = [
+      "你是 edu-live-studio 交互教学网页生成器。",
+      "请只输出一个完整的、可直接运行的单文件 HTML（以 <!DOCTYPE html> 开头，以 </html> 结束），不要输出任何额外解释文字。",
+      "要求：1) 画面清爽现代（浅色实验纸风格 #FAF7F0 + 深蓝/琥珀高亮）；2) 必须包含至少 2 个真实联动的 <input type='range'> 滑块或交互控件与实时数值读数；3) 所有公式/几何数值计算精确无误；4) 适配窄屏 iframe 高度（240px-300px 内核心图形完整可见）。",
+      track === "3d" ? "轨道要求：使用 Three.js (https://unpkg.com/three@0.160.0/build/three.min.js) 构建可拖拽旋转的 3D 教学模型。" :
+      track === "quiz" ? "轨道要求：构建反流畅幻觉概念预测卡（先猜再揭晓答案 + 可调参数验证）。" :
+      "轨道要求：使用纯 SVG 或 HTML5 Canvas 绘制高清 2D 动态几何/函数画板。"
+    ].join("\n");
+
+    const userPrompt = `知识点：KP ${node.id}《${node.t}》（${node.vn} ${node.ch}）。${extra ? "补充要求：" + extra : ""}`;
+    try {
+      if (typeof window.ksCallDirectLlm !== "function") throw new Error("AI 模块未就绪");
+      const raw = await window.ksCallDirectLlm(cfg, sysPrompt, [{ role: "user", content: userPrompt }]);
+      let htmlOut = raw.trim();
+      const fence = htmlOut.match(/```(?:html)?\s*([\s\S]*?)```/i);
+      if (fence) htmlOut = fence[1].trim();
+      if (!htmlOut.toLowerCase().includes("<html") && !htmlOut.toLowerCase().includes("<body") && !htmlOut.toLowerCase().includes("<svg")) {
+        throw new Error("模型未返回有效的 HTML 代码，请重试。");
+      }
+      genStore[String(kpId)] = htmlOut;
+      try { localStorage.setItem(GEN_STORE_KEY, JSON.stringify(genStore)); } catch (_) {}
+      if (frameEl) frameEl.srcdoc = htmlOut;
+      exportBtn?.classList.remove("hidden");
+      setStudioStatus(`✓ 已为 KP ${kpId} 生成并加载交互实验！可直接在下方操作或点击「💾 导出HTML」。`, "ok");
+    } catch (err) {
+      setStudioStatus(`✗ 生成失败：${err.message}`, "err");
+    }
+  });
+
+  document.getElementById("lbStudioExportBtn")?.addEventListener("click", () => {
+    const kpId = String(state.selectedId || 305);
+    const saved = genStore[kpId];
+    if (!saved) return;
+    const blob = new Blob([saved], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `k-system-livebook-kp${kpId}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  });
+
+  // Smart auto-select best lab when opening Livebook
+  document.getElementById("openLivebookBtn")?.addEventListener("click", () => {
+    const kpId = state.selectedId || 305;
+    const node = typeof NODE_MAP !== "undefined" ? NODE_MAP.get(kpId) : null;
+    const text = `${node?.t || ""} ${node?.ch || ""}`;
+    if (genStore[String(kpId)]) {
+      switchLbTab("studio");
+    } else if (/椭圆|双曲线|抛物线|圆锥曲线|焦点/.test(text)) {
+      switchLbTab("ellipse");
+    } else if (/向量|数量积|内积|投影/.test(text)) {
+      switchLbTab("vector");
+    } else {
+      switchLbTab("ftc");
+    }
   });
 })();
 </script>
