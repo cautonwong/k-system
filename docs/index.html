@@ -2079,6 +2079,66 @@ tSvg.addEventListener("wheel", (e) => {
     ].join("\n");
   }
 
+  async function callDirectLlm(cfg, sysPrompt, messages, maxTokens) {
+    const baseUrl = (cfg.base_url || "").trim().replace(/\/+$/, "");
+    const modelId = (cfg.model_id || "").trim();
+    const apiKey = (cfg.api_key || "").trim();
+    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.)/i.test(baseUrl);
+    if (!baseUrl || !modelId) {
+      throw new Error("尚未填写 Base URL 或 Model ID，请先在「⚙ AI设置」完成配置。");
+    }
+    if (!apiKey && !isLocal) {
+      throw new Error("尚未填写 API Key，请先点击顶部「⚙ AI设置」填入密钥并保存。");
+    }
+
+    // Native Gemini REST API (reliable browser CORS on GitHub Pages)
+    if (baseUrl.includes("generativelanguage.googleapis.com")) {
+      const cleanModel = modelId.replace(/^models\//, "");
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const contents = messages.map(m => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: String(m.content || "") }]
+      }));
+      const body = { contents, generationConfig: { temperature: 0.4 } };
+      if (maxTokens) body.generationConfig.maxOutputTokens = maxTokens;
+      if (sysPrompt) body.systemInstruction = { parts: [{ text: sysPrompt }] };
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const raw = await resp.text();
+      if (!resp.ok) {
+        let msg = raw.slice(0, 180);
+        try { msg = JSON.parse(raw)?.error?.message || msg; } catch (_) {}
+        throw new Error(`Gemini HTTP ${resp.status}: ${msg}`);
+      }
+      const data = JSON.parse(raw);
+      const text = data?.candidates?.[0]?.content?.parts?.map(x => x.text || "").join("") || "";
+      if (!text) throw new Error("Gemini 返回内容为空，请检查模型名称或安全过滤设置。");
+      return text;
+    }
+
+    // OpenAI-compatible endpoint (OpenAI / DeepSeek / OpenRouter / Ollama / custom)
+    const endpoint = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
+    const headers = { "Content-Type": "application/json" };
+    if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+    const fullMsgs = sysPrompt ? [{ role: "system", content: sysPrompt }, ...messages] : messages;
+    const payload = { model: modelId, messages: fullMsgs, temperature: 0.4 };
+    if (maxTokens) payload.max_tokens = maxTokens;
+    const resp = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(payload) });
+    const raw = await resp.text();
+    if (!resp.ok) {
+      let msg = raw.slice(0, 180);
+      try { msg = JSON.parse(raw)?.error?.message || msg; } catch (_) {}
+      throw new Error(`HTTP ${resp.status}: ${msg}`);
+    }
+    const data = JSON.parse(raw);
+    const text = data?.choices?.[0]?.message?.content || "";
+    if (!text) throw new Error("模型返回内容为空。");
+    return text;
+  }
+
   // Wire close buttons for all modals
   document.querySelectorAll("[data-close-modal]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -2282,6 +2342,7 @@ tSvg.addEventListener("wheel", (e) => {
       if (r.ok) st.textContent = "✓ 已同步保存至本地浏览器与 Docker 后端数据库！";
     } catch (_) {}
     st.classList.remove("hidden");
+    if (state.inspTab === "ai") renderInspector();
   });
 
   document.getElementById("testAiConnBtn")?.addEventListener("click", async () => {
@@ -2307,17 +2368,17 @@ tSvg.addEventListener("wheel", (e) => {
       throw new Error("backend_unavailable");
     } catch (_) {
       try {
-        const r2 = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: Object.assign({ "Content-Type": "application/json" }, apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-          body: JSON.stringify({ model: modelId, messages: [{ role: "user", content: "Reply OK only." }], max_tokens: 10 })
-        });
-        if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
+        const reply = await callDirectLlm(
+          { base_url: baseUrl, model_id: modelId, api_key: apiKey },
+          "",
+          [{ role: "user", content: "Reply OK only." }],
+          16
+        );
         st.className = "text-[11px] text-emerald-700";
-        st.textContent = "✓ 浏览器直连模型端点测试成功！";
+        st.textContent = `✓ 浏览器直连测试成功：${reply.slice(0, 40)}`;
       } catch (err) {
         st.className = "text-[11px] text-rose-600";
-        st.textContent = `✗ 连通失败（${err.message}）。建议通过 Docker 本地后端代理以规避浏览器 CORS 限制。`;
+        st.textContent = `✗ 连通失败：${err.message}`;
       }
     }
   });
@@ -2325,6 +2386,10 @@ tSvg.addEventListener("wheel", (e) => {
   // 4. Right Inspector Tab: `🤖 阿基米德AI`
   document.getElementById("tabAiBtn")?.addEventListener("click", () => {
     state.inspTab = "ai";
+    if (!state.selectedId && typeof NODES !== "undefined" && NODES.length) {
+      state.selectedId = NODE_MAP.has(305) ? 305 : NODES[0].id;
+      if (typeof updateVisuals === "function") updateVisuals();
+    }
     renderInspector();
   });
 
@@ -2355,10 +2420,16 @@ tSvg.addEventListener("wheel", (e) => {
       <div class="flex items-center justify-between text-[10.5px] text-slate-500">
         <span>当前模型：<b class="text-slate-700">${ksAiConfig.model_id || '未配置'}</b></span>
         <div class="flex gap-2">
+          <button id="openAiSetFromTabBtn" class="text-amber-700 hover:underline font-medium">⚙ 配置Key</button>
           <button id="copyArchPromptBtn" class="text-sky-700 hover:underline">复制提示词</button>
           <button id="clearAiChatBtn" class="text-rose-600 hover:underline">清空对话</button>
         </div>
       </div>
+      ${(!ksAiConfig.api_key && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(ksAiConfig.base_url || "")) ? `
+      <div class="p-2 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-center justify-between gap-2">
+        <span>尚未配置 API Key，请先填入密钥再发起对话。</span>
+        <button id="inlineCfgKeyBtn" class="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold shrink-0">去设置</button>
+      </div>` : ''}
       <div id="aiChatMessages" class="space-y-2 max-h-72 overflow-y-auto pr-1">${msgHtml}</div>
       ${ksAiMode === "archimedes" ? `
       <div class="flex flex-wrap gap-1">
@@ -2382,6 +2453,13 @@ tSvg.addEventListener("wheel", (e) => {
     document.getElementById("copyArchPromptBtn")?.addEventListener("click", (e) => {
       copyTextFallback(buildArchimedesPromptLocal(n), e.target, "✓ 已复制");
     });
+    const openCfg = () => {
+      populateAiModal();
+      document.getElementById("aiSetStatusMsg").classList.add("hidden");
+      document.getElementById("aiSettingsModal").classList.remove("hidden");
+    };
+    document.getElementById("openAiSetFromTabBtn")?.addEventListener("click", openCfg);
+    document.getElementById("inlineCfgKeyBtn")?.addEventListener("click", openCfg);
 
     async function sendAiMsg(text) {
       const clean = (text || "").trim();
@@ -2411,25 +2489,15 @@ tSvg.addEventListener("wheel", (e) => {
           throw new Error(`API ${r.status}: ${errBody.slice(0, 120)}`);
         }
       } catch (backendErr) {
-        if (!ksAiConfig.base_url || !ksAiConfig.model_id) {
-          replyText = "⚠️ 尚未配置模型端点或 API Key。请点击顶部「⚙ AI设置」完成配置，或点上方「复制提示词」粘贴到任意大模型中开启 /阿基米德 对话。";
-        } else {
-          try {
-            const sysPrompt = buildArchimedesPromptLocal(n);
-            const r2 = await fetch(`${ksAiConfig.base_url}/chat/completions`, {
-              method: "POST",
-              headers: Object.assign({ "Content-Type": "application/json" }, ksAiConfig.api_key ? { Authorization: `Bearer ${ksAiConfig.api_key}` } : {}),
-              body: JSON.stringify({
-                model: ksAiConfig.model_id,
-                messages: [{ role: "system", content: sysPrompt }, ...historyBefore, { role: "user", content: clean }],
-                temperature: 0.4
-              })
-            });
-            if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
-            replyText = (await r2.json()).choices[0].message.content;
-          } catch (directErr) {
-            replyText = `⚠️ 请求模型失败（${directErr.message}）。请检查「⚙ AI设置」中的 Base URL / API Key，或在本地 Docker 环境下使用后端代理。`;
-          }
+        try {
+          const sysPrompt = buildArchimedesPromptLocal(n);
+          replyText = await callDirectLlm(
+            ksAiConfig,
+            sysPrompt,
+            [...historyBefore, { role: "user", content: clean }]
+          );
+        } catch (directErr) {
+          replyText = `⚠️ ${directErr.message}`;
         }
       } finally {
         ksAiBusy = false;
@@ -3493,7 +3561,7 @@ tSvg.addEventListener("wheel", (e) => {
       ? `<b>前置依赖：</b>${prereqNames.join(" → ")}`
       : `<b>前置依赖：</b>起点公理 / 基础定义`;
 
-    const rawContent = (typeof KP_CONTENT !== "undefined" && KP_CONTENT[String(currentKp.id)]) || "";
+    const rawContent = (typeof KP_BODIES !== "undefined" && KP_BODIES[String(currentKp.id)]) || "";
     contentBody.innerHTML = rawContent
       ? rawContent
       : `<div class="text-slate-500">该节点暂无额外精要正文，可结合上方标题与前置依赖自测，或点击下方「/阿基米德」展开深度对话。</div>`;
