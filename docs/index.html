@@ -2273,9 +2273,14 @@ tSvg.addEventListener("wheel", (e) => {
 
   // 1. Static Graph Export & Print
   function getActiveSvgEl() {
+    const subOverlay = document.getElementById("subExplorerModal");
+    if (subOverlay && !subOverlay.classList.contains("hidden")) {
+      const s = document.getElementById("subExpSvg");
+      if (s) return s;
+    }
     if (state.view === "tree") return document.getElementById("treeSvg");
     if (state.view === "ego") return document.getElementById("egoSvg");
-    return document.getElementById("graphSvg");
+    return document.getElementById("dagSvg") || document.getElementById("treeSvg") || document.getElementById("egoSvg");
   }
 
   function serializeSvgWithFont(svgEl) {
@@ -2284,14 +2289,24 @@ tSvg.addEventListener("wheel", (e) => {
     const w = Math.max(1200, Math.round(rect.width || 1440));
     const h = Math.max(760, Math.round(rect.height || 900));
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
     clone.setAttribute("width", String(w));
     clone.setAttribute("height", String(h));
+    if (!clone.getAttribute("viewBox")) {
+      clone.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    }
+    const pageStyles = Array.from(document.querySelectorAll("style"))
+      .map(s => s.textContent || "")
+      .join("\n");
     const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
-    styleEl.textContent = `text { font-family: "JetBrains Mono", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", monospace; }`;
+    styleEl.textContent = `
+      text { font-family: "JetBrains Mono", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      ${pageStyles}
+    `;
     clone.insertBefore(styleEl, clone.firstChild);
     const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    bg.setAttribute("width", "100%");
-    bg.setAttribute("height", "100%");
+    bg.setAttribute("width", String(w));
+    bg.setAttribute("height", String(h));
     bg.setAttribute("fill", "#F8FAFC");
     clone.insertBefore(bg, styleEl.nextSibling);
     return { svgStr: new XMLSerializer().serializeToString(clone), w, h };
@@ -2305,7 +2320,7 @@ tSvg.addEventListener("wheel", (e) => {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
   }
 
   document.getElementById("openExportBtn")?.addEventListener("click", () => {
@@ -2316,40 +2331,67 @@ tSvg.addEventListener("wheel", (e) => {
   });
 
   document.getElementById("doExportSvgBtn")?.addEventListener("click", () => {
+    const st = document.getElementById("exportStatusMsg");
     const svgEl = getActiveSvgEl();
-    if (!svgEl) return;
+    if (!svgEl) {
+      st.className = "text-[11px] text-rose-600";
+      st.textContent = "✗ 未找到可导出的图谱 SVG，请先切换到图谱视图。";
+      st.classList.remove("hidden");
+      return;
+    }
     const { svgStr } = serializeSvgWithFont(svgEl);
     triggerDownload(new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" }), `k-system-${state.view}-kp${state.selectedId || 'all'}.svg`);
-    const st = document.getElementById("exportStatusMsg");
+    st.className = "text-[11px] text-emerald-700";
     st.textContent = "✓ 已导出无损矢量 SVG 文件。";
     st.classList.remove("hidden");
   });
 
   document.getElementById("doExportPngBtn")?.addEventListener("click", () => {
+    const st = document.getElementById("exportStatusMsg");
     const svgEl = getActiveSvgEl();
-    if (!svgEl) return;
+    if (!svgEl) {
+      st.className = "text-[11px] text-rose-600";
+      st.textContent = "✗ 未找到可导出的图谱 SVG，请先切换到图谱视图。";
+      st.classList.remove("hidden");
+      return;
+    }
+    st.className = "text-[11px] text-sky-700";
+    st.textContent = "正在渲染 2x 高清 PNG，请稍候...";
+    st.classList.remove("hidden");
     const { svgStr, w, h } = serializeSvgWithFont(svgEl);
-    const scale = 2;
+    const scale = Math.min(2, Math.floor(8192 / Math.max(w, h)) || 1);
     const canvas = document.createElement("canvas");
     canvas.width = w * scale;
     canvas.height = h * scale;
     const ctx = canvas.getContext("2d");
     const img = new Image();
-    const svgBlob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(svgBlob);
+    img.crossOrigin = "anonymous";
+    const dataUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgStr);
     img.onload = () => {
-      ctx.fillStyle = "#F8FAFC";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      canvas.toBlob(blob => {
-        if (blob) triggerDownload(blob, `k-system-${state.view}-kp${state.selectedId || 'all'}-2x.png`);
-        const st = document.getElementById("exportStatusMsg");
-        st.textContent = "✓ 已导出 2x 高清 PNG 图片。";
-        st.classList.remove("hidden");
-      }, "image/png");
+      try {
+        ctx.fillStyle = "#F8FAFC";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(blob => {
+          if (!blob) {
+            st.className = "text-[11px] text-rose-600";
+            st.textContent = "✗ PNG 生成失败，建议先导出无损 SVG。";
+            return;
+          }
+          triggerDownload(blob, `k-system-${state.view}-kp${state.selectedId || 'all'}-2x.png`);
+          st.className = "text-[11px] text-emerald-700";
+          st.textContent = "✓ 已导出 2x 高清 PNG 图片。";
+        }, "image/png");
+      } catch (err) {
+        st.className = "text-[11px] text-rose-600";
+        st.textContent = `✗ PNG 导出受浏览器安全限制：${err.message}，请使用无损 SVG 导出。`;
+      }
     };
-    img.src = url;
+    img.onerror = () => {
+      st.className = "text-[11px] text-rose-600";
+      st.textContent = "✗ SVG 转 PNG 渲染失败，请改用上方「导出无损矢量图（.svg）」。";
+    };
+    img.src = dataUrl;
   });
 
   document.getElementById("doPrintGraphBtn")?.addEventListener("click", () => {
