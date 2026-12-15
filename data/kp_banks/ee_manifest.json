@@ -1,0 +1,64 @@
+{
+  "version": "1.0.0",
+  "generated_at": "2026-12-14",
+  "source_drive_folder": "https://drive.google.com/drive/folders/1J2vviMoa72dIioudYOYwDWYXS1Kw1n5d",
+  "output_drive_folder": "https://drive.google.com/drive/folders/1c34j8K--Kg7CvtViUH40vXSy5wftSqv2",
+  "livebook_workbench": "docs/livebooks/ee-lab-workbench.html",
+  "tracks": [
+    {
+      "slug": "ee-circuits-analog",
+      "name": "电路与模拟电子",
+      "primary_books": [
+        "Alexander & Sadiku - Fundamentals of Electric Circuits (7th Ed.)",
+        "Sedra & Smith - Microelectronic Circuits (5th Ed.)",
+        "Paul Horowitz & Winfield Hill - The Art of Electronics",
+        "铃木雅臣 - 晶体管电路设计（上/下）"
+      ],
+      "phase1_sections": 7,
+      "manim_scene": "data/generated/ee-circuits-analog/manim/rlc_resonance_bode.py",
+      "status": "phase1_ready"
+    },
+    {
+      "slug": "ee-digital-hardware",
+      "name": "数字逻辑与高速硬件",
+      "primary_books": [
+        "Wakerly - 数字设计：原理与实践",
+        "Harris & Harris - 数字设计和计算机体系结构（第2版）",
+        "Rabaey - 数字集成电路（第2版）",
+        "Eric Bogatin - 信号完整性与电源完整性分析",
+        "Jerry Twomey - Applied Embedded Electronics"
+      ],
+      "phase1_sections": 4,
+      "manim_scene": "data/generated/ee-digital-hardware/manim/transmission_line_reflection.py",
+      "status": "phase1_ready"
+    },
+    {
+      "slug": "ee-signals-dsp",
+      "name": "信号与系统及DSP",
+      "primary_books": [
+        "Alan V. Oppenheim - 信号与系统（第2版）",
+        "Richard G. Lyons - Understanding Digital Signal Processing (3rd Ed.)",
+        "Steven W. Smith - The Scientist and Engineer's Guide to DSP",
+        "张贤达 - 现代信号处理（第3版）",
+        "S. M. Bozic / M. Sami Fadali - Digital and Kalman Filtering"
+      ],
+      "phase1_sections": 4,
+      "manim_scene": "data/generated/ee-signals-dsp/manim/nyquist_aliasing_demo.py",
+      "status": "phase1_ready"
+    },
+    {
+      "slug": "ee-control-power",
+      "name": "自动控制与电力电子",
+      "primary_books": [
+        "Katsuhiko Ogata - Modern Control Engineering (5th Ed.) + Solution Manual",
+        "Karl J. Åström - Advanced PID Control",
+        "James B. Rawlings - Model Predictive Control (2nd Ed.)",
+        "Robert W. Erickson - Fundamentals of Power Electronics",
+        "Christophe P. Basso - 开关变换器小信号建模"
+      ],
+      "phase1_sections": 3,
+      "manim_scene": "data/generated/ee-control-power/manim/second_order_pid_response.py",
+      "status": "phase1_ready"
+    }
+  ]
+}
