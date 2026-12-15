@@ -8,8 +8,9 @@
   {
     "slug": "ee-unified-spine",
     "name": "电子·信号·控制 (统一主线·9本书)",
-    "node_count": 38,
-    "edge_count": 67
+    "node_count": 64,
+    "edge_count": 119,
+    "description": "九部原著合流于同一条电子工程公理演绎主线：64 个细粒度核心知识点、119 条严格无环演绎边、246 道原书例题与习题、全套纯 Unicode 数学与 .kp-ans 空白默写自测。"
   },
   {
     "slug": "ee-circuits-analog",

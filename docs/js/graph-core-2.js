@@ -329,14 +329,21 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
         ex: n.examples || [],
         pr: n.exercises || [],
       };
+      const matchedManim = Array.isArray(data.video_sections)
+        ? data.video_sections.find(vs => Array.isArray(vs.kp_ids) && vs.kp_ids.includes(n.id))
+        : null;
+      const vidLinks = [];
+      if (n.source_url) vidLinks.push({ label: "打开原版教材 PDF ↗", url: n.source_url, id: "" });
+      if (matchedManim && matchedManim.f) vidLinks.push({ label: `🎬 ${matchedManim.t} (Manim 脚本)`, url: matchedManim.f, id: "" });
+      if (matchedManim && Array.isArray(matchedManim.vs)) matchedManim.vs.forEach(x => vidLinks.push(x));
       newVidSecs[k] = {
         i: n.id, v: n.vol || 1, c: n.vol || 1, s: n.id,
         t: n.title || `KP ${n.id}`,
         p: n.page_ref || "",
-        d: "原版教材 PDF + 交互实验室",
-        m: `原书出处：${n.source_book || "Drive 教材"}（${n.page_ref || ""}）。点击下方按钮打开 Google Drive 原版教材 PDF 或顶部「📖 Livebook」进入交互实验台。`,
+        d: matchedManim ? "原版 PDF + Manim 精讲脚本" : "原版教材 PDF + 交互实验室",
+        m: `原书出处：${n.source_book || "Drive 教材"}（${n.page_ref || ""}）。${matchedManim ? matchedManim.m : "点击下方按钮打开 Google Drive 原版教材 PDF 或顶部「📖 Livebook」进入交互实验台。"}`,
         f: n.source_url || "",
-        vs: n.source_url ? [{ label: "打开原版教材 PDF ↗", url: n.source_url, id: "" }] : [],
+        vs: vidLinks,
         srt: "", py: "",
       };
     });
@@ -437,7 +444,7 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     if (fvfEl) {
       fvfEl.innerHTML = [
         `<option value="0">全部 ${VOL_META.length} 篇</option>`,
-        ...VOL_META.map(vm => `<option value="${vm.v}">${vm.label}</option>`)
+        ...VOL_META.map(vm => `<option value="${vm.id ?? vm.v}">${vm.label}</option>`)
       ].join("");
       fvfEl.value = "0";
     }
