@@ -284,7 +284,7 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
       v: n.vol || 1,
       vn: n.vol_label || `第${n.vol || 1}篇`,
       vname: n.vname || n.page_ref || "",
-      turn: n.source_book ? n.source_book.split("(")[0].trim() : (sub.short_name || sub.name || ""),
+      turn: n.turn || (n.source_book ? n.source_book.split("(")[0].trim() : (sub.short_name || sub.name || "")),
       ch: n.chapter || "",
       tr: typeof n.track === "number" ? n.track : 1,
       r: roleMap[n.role] || "theorem",
@@ -371,6 +371,7 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     PRESET_CHAINS = newPresets;
 
     const badgeCharMap = {
+      "ee-unified-spine": "电",
       "ee-circuits-analog": "电",
       "ee-digital-hardware": "数",
       "ee-signals-dsp": "信",
