@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>k-system · 电子工程 / 信号处理 / 自动控制 交互式 Livebook 仿真实验室</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#f43f5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--bg); color:var(--text); }
+  header { padding:18px 24px; border-bottom:1px solid var(--border); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+  header h1 { margin:0; font-size:18px; color:var(--accent); }
+  header p { margin:4px 0 0; font-size:12px; color:var(--muted); }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; padding:14px 24px 0; }
+  .tab { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:8px 14px; cursor:pointer; font:inherit; font-size:13px; }
+  .tab.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
+  main { padding:18px 24px 32px; max-width:1180px; margin:0 auto; }
+  .panel { display:none; grid-template-columns:320px 1fr; gap:18px; }
+  .panel.active { display:grid; }
+  @media (max-width:860px){ .panel.active { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .ctrl { margin-bottom:14px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; color:#cbd5e1; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--accent); }
+  .kpi-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:12px; }
+  .kpi { background:#0f172a; border:1px solid var(--border); border-radius:8px; padding:10px; }
+  .kpi .k { font-size:11px; color:var(--muted); }
+  .kpi .v { font-size:15px; font-weight:700; color:var(--accent); margin-top:2px; }
+  canvas { width:100%; height:380px; background:#0b1120; border-radius:10px; border:1px solid var(--border); display:block; }
+  .note { margin-top:10px; font-size:12px; color:#cbd5e1; line-height:1.55; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>k-system · 电子 / 信号 / 控制 Livebook 仿真实验室</h1>
+    <p>拖动滑块实时观察物理机制，配套 4 个学科包（ee-circuits-analog / ee-digital-hardware / ee-signals-dsp / ee-control-power）</p>
+  </div>
+  <a href="../index.html" style="color:#38bdf8;font-size:13px;text-decoration:none;">← 返回 k-system 知识图谱</a>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="rlc">1. RLC 串联谐振与 Q 值</button>
+  <button class="tab" data-tab="si">2. 高速传输线反射</button>
+  <button class="tab" data-tab="dsp">3. 奈奎斯特采样混叠</button>
+  <button class="tab" data-tab="pid">4. PID 阶跃响应与抗饱和</button>
+</div>
+
+<main>
+  <!-- 1. RLC -->
+  <section id="tab-rlc" class="panel active">
+    <div class="card">
+      <div class="ctrl"><label><span>电阻 R (Ω)</span><b id="rlc-r-v">10</b></label><input id="rlc-r" type="range" min="2" max="50" step="1" value="10"></div>
+      <div class="ctrl"><label><span>电感 L (mH)</span><b id="rlc-l-v">10</b></label><input id="rlc-l" type="range" min="1" max="50" step="1" value="10"></div>
+      <div class="ctrl"><label><span>电容 C (μF)</span><b id="rlc-c-v">1.0</b></label><input id="rlc-c" type="range" min="0.2" max="5" step="0.2" value="1"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">谐振频率 f₀</div><div class="v" id="rlc-f0">-</div></div>
+        <div class="kpi"><div class="k">品质因数 Q</div><div class="v" id="rlc-q">-</div></div>
+        <div class="kpi"><div class="k">-3dB 带宽 B</div><div class="v" id="rlc-bw">-</div></div>
+        <div class="kpi"><div class="k">阻尼比 ζ</div><div class="v" id="rlc-z">-</div></div>
+      </div>
+      <div class="note">R 越小，Q 越高，谐振点电容电压 |V_C/V_s| 峰高可达 Q 倍（警惕热插拔过压）。</div>
+    </div>
+    <div class="card"><canvas id="cv-rlc" width="760" height="380"></canvas></div>
+  </section>
+
+  <!-- 2. SI -->
+  <section id="tab-si" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>特征阻抗 Z₀ (Ω)</span><b id="si-z0-v">50</b></label><input id="si-z0" type="range" min="30" max="100" step="5" value="50"></div>
+      <div class="ctrl"><label><span>负载阻抗 Z_L (Ω)</span><b id="si-zl-v">150</b></label><input id="si-zl" type="range" min="10" max="500" step="5" value="150"></div>
+      <div class="ctrl"><label><span>源端内阻 R_s (Ω)</span><b id="si-rs-v">15</b></label><input id="si-rs" type="range" min="5" max="100" step="5" value="15"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">负载反射 Γ_L</div><div class="v" id="si-gl">-</div></div>
+        <div class="kpi"><div class="k">源端反射 Γ_S</div><div class="v" id="si-gs">-</div></div>
+        <div class="kpi"><div class="k">首波峰值</div><div class="v" id="si-v1">-</div></div>
+        <div class="kpi"><div class="k">匹配状态</div><div class="v" id="si-st">-</div></div>
+      </div>
+      <div class="note">调节 R_s = Z₀（源端串联匹配）或 Z_L = Z₀（终端并联匹配）观察过冲振铃瞬间消失。</div>
+    </div>
+    <div class="card"><canvas id="cv-si" width="760" height="380"></canvas></div>
+  </section>
+
+  <!-- 3. DSP -->
+  <section id="tab-dsp" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>真实信号频率 f_sig (kHz)</span><b id="dsp-f-v">7.0</b></label><input id="dsp-f" type="range" min="1" max="18" step="0.5" value="7"></div>
+      <div class="ctrl"><label><span>ADC 采样率 f_s (kHz)</span><b id="dsp-fs-v">10.0</b></label><input id="dsp-fs" type="range" min="4" max="24" step="1" value="10"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">奈奎斯特频率 f_N</div><div class="v" id="dsp-fn">-</div></div>
+        <div class="kpi"><div class="k">折叠后表观频率</div><div class="v" id="dsp-fa">-</div></div>
+        <div class="kpi"><div class="k">采样判据</div><div class="v" id="dsp-ok">-</div></div>
+        <div class="kpi"><div class="k">建议最低 f_s</div><div class="v" id="dsp-rec">-</div></div>
+      </div>
+      <div class="note">蓝线为真实连续信号，黄点为 ADC 采样时刻，红线为数字域误判出的混叠假频。</div>
+    </div>
+    <div class="card"><canvas id="cv-dsp" width="760" height="380"></canvas></div>
+  </section>
+
+  <!-- 4. PID -->
+  <section id="tab-pid" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>比例增益 Kp</span><b id="pid-kp-v">4.0</b></label><input id="pid-kp" type="range" min="0.5" max="15" step="0.5" value="4"></div>
+      <div class="ctrl"><label><span>积分增益 Ki</span><b id="pid-ki-v">2.0</b></label><input id="pid-ki" type="range" min="0" max="12" step="0.5" value="2"></div>
+      <div class="ctrl"><label><span>微分增益 Kd</span><b id="pid-kd-v">0.8</b></label><input id="pid-kd" type="range" min="0" max="5" step="0.1" value="0.8"></div>
+      <div class="ctrl"><label><span><input id="pid-aw" type="checkbox" checked> 启用抗积分饱和 (Anti-Windup)</span></label></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">超调量 Mp</div><div class="v" id="pid-mp">-</div></div>
+        <div class="kpi"><div class="k">稳态误差 e_ss</div><div class="v" id="pid-ess">-</div></div>
+        <div class="kpi"><div class="k">峰值时间 t_p</div><div class="v" id="pid-tp">-</div></div>
+        <div class="kpi"><div class="k">执行器限幅</div><div class="v">±8.0</div></div>
+      </div>
+      <div class="note">被控对象 G(s)=1/(s²+1.2s+1)，输出限幅 ±8；关闭 Anti-Windup 并调大 Ki 可直接复现积分饱和超调。</div>
+    </div>
+    <div class="card"><canvas id="cv-pid" width="760" height="380"></canvas></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    $('tab-' + btn.dataset.tab).classList.add('active');
+    drawAll();
+  };
+});
+
+function clearGrid(cv, xLabel, yLabel) {
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (let i = 1; i < 10; i++) {
+    ctx.beginPath(); ctx.moveTo(50 + i * (w - 70) / 10, 20); ctx.lineTo(50 + i * (w - 70) / 10, h - 36); ctx.stroke();
+  }
+  for (let j = 1; j < 6; j++) {
+    ctx.beginPath(); ctx.moveTo(50, 20 + j * (h - 56) / 6); ctx.lineTo(w - 20, 20 + j * (h - 56) / 6); ctx.stroke();
+  }
+  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(50, 20); ctx.lineTo(50, h - 36); ctx.lineTo(w - 20, h - 36); ctx.stroke();
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText(xLabel, w - 120, h - 12);
+  ctx.fillText(yLabel, 8, 20);
+  return { ctx, x0: 50, y0: h - 36, pw: w - 70, ph: h - 56 };
+}
+
+function drawRLC() {
+  const R = +$('rlc-r').value, L = +$('rlc-l').value * 1e-3, C = +$('rlc-c').value * 1e-6;
+  $('rlc-r-v').textContent = R; $('rlc-l-v').textContent = $('rlc-l').value; $('rlc-c-v').textContent = (+$('rlc-c').value).toFixed(1);
+  const w0 = 1 / Math.sqrt(L * C), f0 = w0 / (2 * Math.PI), Q = (w0 * L) / R, bw = f0 / Q, z = 1 / (2 * Q);
+  $('rlc-f0').textContent = f0.toFixed(1) + ' Hz';
+  $('rlc-q').textContent = Q.toFixed(2);
+  $('rlc-bw').textContent = bw.toFixed(1) + ' Hz';
+  $('rlc-z').textContent = z.toFixed(3);
+
+  const { ctx, x0, y0, pw, ph } = clearGrid($('cv-rlc'), 'f / f₀ (0.1~2.5)', '|Vc/Vs|');
+  const maxY = Math.max(4, Math.min(20, Q * 1.15));
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const u = 0.1 + 2.4 * i / 300;
+    const m = 1 / Math.sqrt(Math.pow(1 - u * u, 2) + Math.pow(u / Q, 2));
+    const px = x0 + (i / 300) * pw, py = y0 - Math.min(m, maxY) / maxY * ph;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  const resX = x0 + ((1 - 0.1) / 2.4) * pw;
+  ctx.strokeStyle = '#f59e0b'; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(resX, y0); ctx.lineTo(resX, 20); ctx.stroke(); ctx.setLineDash([]);
+}
+
+function drawSI() {
+  const Z0 = +$('si-z0').value, ZL = +$('si-zl').value, Rs = +$('si-rs').value;
+  $('si-z0-v').textContent = Z0; $('si-zl-v').textContent = ZL; $('si-rs-v').textContent = Rs;
+  const gL = (ZL - Z0) / (ZL + Z0), gS = (Rs - Z0) / (Rs + Z0);
+  const vInc = Z0 / (Z0 + Rs);
+  $('si-gl').textContent = gL.toFixed(2);
+  $('si-gs').textContent = gS.toFixed(2);
+  const vFirst = vInc * (1 + gL);
+  $('si-v1').textContent = (vFirst * 3.3).toFixed(2) + ' V';
+  $('si-st').textContent = Math.abs(gL) < 0.08 || Math.abs(gS) < 0.08 ? '良好匹配' : '存在反射';
+
+  const { ctx, x0, y0, pw, ph } = clearGrid($('cv-si'), '传播延时 t / Td', '负载电压(V)');
+  const steps = 12;
+  let vals = [0];
+  let cur = 0, wave = vInc;
+  for (let k = 0; k < steps; k++) {
+    cur += wave * (1 + gL);
+    vals.push(cur);
+    wave *= gL * gS;
+  }
+  ctx.strokeStyle = '#64748b'; ctx.setLineDash([4, 4]);
+  const vInf = (ZL / (ZL + Rs)) * 3.3;
+  const yRef = y0 - (vInf / 6.0) * ph;
+  ctx.beginPath(); ctx.moveTo(x0, yRef); ctx.lineTo(x0 + pw, yRef); ctx.stroke(); ctx.setLineDash([]);
+
+  ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let k = 0; k < vals.length; k++) {
+    const px = x0 + (k / steps) * pw, py = y0 - Math.min(6.0, Math.max(0, vals[k] * 3.3)) / 6.0 * ph;
+    if (k === 0) ctx.moveTo(px, py);
+    else { ctx.lineTo(px, y0 - Math.min(6.0, Math.max(0, vals[k - 1] * 3.3)) / 6.0 * ph); ctx.lineTo(px, py); }
+  }
+  ctx.stroke();
+}
+
+function drawDSP() {
+  const f = +$('dsp-f').value, fs = +$('dsp-fs').value;
+  $('dsp-f-v').textContent = f.toFixed(1); $('dsp-fs-v').textContent = fs.toFixed(1);
+  const fn = fs / 2;
+  const k = Math.round(f / fs);
+  const fa = Math.abs(f - k * fs);
+  $('dsp-fn').textContent = fn.toFixed(1) + ' kHz';
+  $('dsp-fa').textContent = fa.toFixed(1) + ' kHz';
+  $('dsp-ok').textContent = fs > 2 * f ? '无混叠' : '发生混叠!';
+  $('dsp-rec').textContent = (2.5 * f).toFixed(1) + ' kHz';
+
+  const { ctx, x0, y0, pw, ph } = clearGrid($('cv-dsp'), '时间 (ms)', '幅值');
+  const midY = y0 - ph / 2, amp = ph * 0.4;
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.8; ctx.beginPath();
+  for (let i = 0; i <= 400; i++) {
+    const t = i / 400; // 1 ms window
+    const y = Math.sin(2 * Math.PI * f * t);
+    const px = x0 + t * pw, py = midY - y * amp;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  const sign = (f - k * fs) >= 0 ? 1 : -1;
+  ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 400; i++) {
+    const t = i / 400;
+    const y = sign * Math.sin(2 * Math.PI * fa * t);
+    const px = x0 + t * pw, py = midY - y * amp;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#facc15';
+  for (let n = 0; n <= fs; n++) {
+    const t = n / fs;
+    if (t > 1.0001) break;
+    const y = Math.sin(2 * Math.PI * f * t);
+    ctx.beginPath(); ctx.arc(x0 + t * pw, midY - y * amp, 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawPID() {
+  const Kp = +$('pid-kp').value, Ki = +$('pid-ki').value, Kd = +$('pid-kd').value, aw = $('pid-aw').checked;
+  $('pid-kp-v').textContent = Kp.toFixed(1); $('pid-ki-v').textContent = Ki.toFixed(1); $('pid-kd-v').textContent = Kd.toFixed(1);
+
+  const dt = 0.01, N = 800, uMax = 8.0;
+  let y = 0, dy = 0, integ = 0, prevY = 0, maxY = 0, tp = 0;
+  const ys = [];
+  for (let i = 0; i < N; i++) {
+    const e = 1.0 - y;
+    const dMeas = -(y - prevY) / dt;
+    let uUnsat = Kp * e + Ki * integ + Kd * dMeas;
+    let u = Math.max(-uMax, Math.min(uMax, uUnsat));
+    if (!aw || u === uUnsat || (u === uMax && e < 0) || (u === -uMax && e > 0)) {
+      integ += e * dt;
+    }
+    const ddy = u - 1.2 * dy - 1.0 * y;
+    dy += ddy * dt;
+    prevY = y;
+    y += dy * dt;
+    ys.push(y);
+    if (y > maxY) { maxY = y; tp = i * dt; }
+  }
+  const mp = Math.max(0, (maxY - 1.0) * 100);
+  $('pid-mp').textContent = mp.toFixed(1) + '%';
+  $('pid-ess').textContent = (1.0 - ys[N - 1]).toFixed(3);
+  $('pid-tp').textContent = tp.toFixed(2) + ' s';
+
+  const { ctx, x0, y0, pw, ph } = clearGrid($('cv-pid'), '时间 (0~8s)', '输出 y(t)');
+  const yMax = 2.0;
+  ctx.strokeStyle = '#64748b'; ctx.setLineDash([5, 4]);
+  const yRef = y0 - (1.0 / yMax) * ph;
+  ctx.beginPath(); ctx.moveTo(x0, yRef); ctx.lineTo(x0 + pw, yRef); ctx.stroke(); ctx.setLineDash([]);
+
+  ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.6; ctx.beginPath();
+  ys.forEach((v, i) => {
+    const px = x0 + (i / (N - 1)) * pw, py = y0 - Math.min(yMax, Math.max(0, v)) / yMax * ph;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+}
+
+function drawAll() { drawRLC(); drawSI(); drawDSP(); drawPID(); }
+document.querySelectorAll('input').forEach(el => el.addEventListener('input', drawAll));
+drawAll();
+</script>
+</body>
+</html>
