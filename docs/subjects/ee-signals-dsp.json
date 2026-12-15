@@ -1,1 +1,592 @@
-{"subject":{"slug":"ee-signals-dsp","name":"信号系统与数字信号处理 (Signals & DSP)","short_name":"信号与DSP","description":"基于 Lathi《Linear Systems and Signals (3rd Ed.)》、潘矜矜《数字信号处理从入门到进阶》与 Bozic《Digital and Kalman Filtering (2nd Ed.)》三部原书构建：从时域卷积、拉氏/Z 变换，到傅里叶、采样定理、基2-FFT、FIR/IIR 与维纳/卡尔曼最优估计。","livebook_url":"./livebooks/ee-lab-workbench.html","books":[{"title":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk"},{"title":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk"},{"title":"Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)","url":"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk"}],"vol_meta":[{"id":1,"label":"第一篇 时域系统","sub":"Lathi Ch.1–3 / 潘 Ch.3","color":"#EFF6FF","accent":"#1D4ED8"},{"id":2,"label":"第二篇 拉氏与Z域","sub":"Lathi Ch.4–5 / 潘 Ch.4","color":"#F0FDF4","accent":"#15803D"},{"id":3,"label":"第三篇 频谱与FFT","sub":"Lathi Ch.6–8 / 潘 Ch.5–6","color":"#FEFCE8","accent":"#B45309"},{"id":4,"label":"第四篇 滤波与估计","sub":"潘 Ch.9–10 / Bozic Ch.3–9","color":"#FAF5FF","accent":"#7E22CE"}],"track_meta":[{"id":0,"label":"信号模型与时域卷积","y0":66,"h":290,"bg":"#FFFFFF"},{"id":1,"label":"复频域·傅里叶与FFT","y0":370,"h":310,"bg":"#F8FAFC"},{"id":2,"label":"数字滤波与最优估计","y0":694,"h":290,"bg":"#FFFFFF"}],"presets":{"all":{"label":"全景模式（8 命题）","ids":[]},"chain_fft":{"label":"卷积→傅里叶→采样→FFT主链","ids":[1,2,3,5,6]},"chain_filter":{"label":"Z变换→FIR/IIR→卡尔曼主链","ids":[1,2,4,7,8]}},"spine":[{"step":1,"label":"信号模型与时域卷积","summary":"奇异函数、LTI 性质、冲激响应与 BIBO 稳定","kp_ids":[1,2]},{"step":2,"label":"复频域与 Z 域统一","summary":"拉普拉斯变换 ROC、Z 变换与 s-z 映射","kp_ids":[3,4]},{"step":3,"label":"频谱分析与快速算法","summary":"傅里叶级数/变换、奈奎斯特采样与基 2-FFT","kp_ids":[5,6]},{"step":4,"label":"数字滤波与统计最优估计","summary":"FIR/IIR 滤波器设计与维纳/卡尔曼递归滤波","kp_ids":[7,8]}]},"nodes":[{"id":1,"vol":1,"vol_label":"第一篇 时域信号与系统","vname":"Lathi Ch.1–3","chapter":"Lathi Ch.1 信号能量/功率、奇异函数与系统分类 (p.84–155)","track":0,"role":"axiom","title":"信号模型 (u(t), δ(t)) 与 LTI 系统性质","book_key":"lathi","page_ref":"Lathi Ch.1, p.84–155 (book p.64–135)","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.1, p.84–155)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 基本信号模型：</span><span class=\"kp-blank\">单位阶跃 $u(t)$、单位冲激 $\\delta(t)$ 满足筛选性质 $\\int \\phi(t)\\delta(t-t_0)\\,dt = \\phi(t_0)$；分段信号可用时移阶跃线性组合紧凑表示。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 系统核心性质：</span><span class=\"kp-blank\">线性（齐次+可加）、时不变性、因果性（输出不超前于输入）、BIBO 稳定性（有界输入必有界输出）。</span></p>","examples":[{"id":"Lathi Example 1.7 (book p.85)","q":"Express the piecewise linear signal $x(t)$ over $[0,3]$ compactly using unit step functions $u(t)$.","sol":"$x(t) = t[u(t)-u(t-2)] - 2(t-3)[u(t-2)-u(t-3)] = tu(t) - 3(t-2)u(t-2) + 2(t-3)u(t-3)$。"}],"exercises":[{"g":"潘矜矜《DSP》Ch.3","n":"【例3.4.1】 (p.73)","q":"判断下列离散系统是否为因果系统：① $y(n)=x(n)+x(n+1)$；② $y(n)=x(n-n_0)$；③ $y(n)=e^{x(n^2)}$。","ans":"①非因果（依赖未来 $x(n+1)$）；②当 $n_0\\ge 0$ 因果；③非因果（如 $n=2$ 需 $x(4)$）。"}],"depth":0,"source_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","source_book":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","spine_step":1,"spine_label":"信号模型与时域卷积","materials":[{"book_key":"lathi","book_title":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","book_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Lathi Ch.1, p.84–155 (book p.64–135)","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.1, p.84–155)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 基本信号模型：</span><span class=\"kp-blank\">单位阶跃 $u(t)$、单位冲激 $\\delta(t)$ 满足筛选性质 $\\int \\phi(t)\\delta(t-t_0)\\,dt = \\phi(t_0)$；分段信号可用时移阶跃线性组合紧凑表示。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 系统核心性质：</span><span class=\"kp-blank\">线性（齐次+可加）、时不变性、因果性（输出不超前于输入）、BIBO 稳定性（有界输入必有界输出）。</span></p>"}]},{"id":2,"vol":1,"vol_label":"第一篇 时域信号与系统","vname":"Lathi Ch.2–3 / 潘 Ch.3","chapter":"Lathi Ch.2–3 / 潘 Ch.3 零输入、冲激响应与卷积 (p.170–334)","track":0,"role":"theorem","title":"冲激响应 h(t)/h[n]、卷积与 BIBO 稳定性","book_key":"lathi","page_ref":"Lathi Ch.2–3 (book p.150–315) / 潘 Ch.3 (p.69)","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.2–3 / 潘 Ch.3)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 完全响应分解：</span><span class=\"kp-blank\">线性系统完全响应 = 零输入响应 $y_{\\text{zi}}$（由初始状态激发的自然模态）+ 零状态响应 $y_{\\text{zs}} = x * h$（输入与单位冲激响应的卷积）。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) BIBO 稳定充要条件：</span><span class=\"kp-blank\">连续系统 $\\int_{-\\infty}^\\infty |h(t)|\\,dt < \\infty$（所有极点 $\\text{Re}\\,\\lambda < 0$）；离散系统 $\\sum |h[n]| < \\infty$（所有极点 $|\\gamma|<1$）。</span></p>","examples":[{"id":"Lathi Drill 2.6 (book p.175)","q":"Find the zero-state response with resonance for input $x(t)=e^{-t}u(t)$.","sol":"输入模态与系统极点重合产生共振项，由卷积表直接得 $y_{\\text{zs}}(t) = 6te^{-t}u(t)$。"},{"id":"潘《DSP》【例3.3.5】(p.69)","q":"已知离散 LTI 系统差分方程 $6y(n)-5y(n-1)+y(n-2)=x(n)$，初值 $y(-1)=-11, y(-2)=-49$，激励 $x(n)=u(n)$，求零输入、冲激、零状态与完全响应。","sol":"特征根 $z_1=1/2, z_2=1/3$，分别代入初值求 $y_{\\text{zi}}(n)$，求 $h(n)$ 后卷积 $u(n)$ 得 $y_{\\text{zs}}(n)$，相加即完全响应。"}],"exercises":[{"g":"Lathi Ch.2","n":"Sec 2.5 Stability (book p.200)","q":"若连续 LTI 系统在虚轴上有重极点（例如 $s=\\pm j\\omega_0$ 为二重根），系统是临界稳定还是不稳定？","ans":"不稳定！虚轴重根对应 $t\\cos\\omega_0 t$ 随时间线性发散；仅虚轴单根才是临界稳定。"}],"depth":1,"source_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","source_book":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","spine_step":1,"spine_label":"信号模型与时域卷积","materials":[{"book_key":"lathi","book_title":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","book_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Lathi Ch.2–3 (book p.150–315) / 潘 Ch.3 (p.69)","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.2–3 / 潘 Ch.3)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 完全响应分解：</span><span class=\"kp-blank\">线性系统完全响应 = 零输入响应 $y_{\\text{zi}}$（由初始状态激发的自然模态）+ 零状态响应 $y_{\\text{zs}} = x * h$（输入与单位冲激响应的卷积）。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) BIBO 稳定充要条件：</span><span class=\"kp-blank\">连续系统 $\\int_{-\\infty}^\\infty |h(t)|\\,dt < \\infty$（所有极点 $\\text{Re}\\,\\lambda < 0$）；离散系统 $\\sum |h[n]| < \\infty$（所有极点 $|\\gamma|<1$）。</span></p>"},{"book_key":"pan","book_title":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","book_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","role":"互补视角 · 离散差分求解","page_ref":"潘《DSP》Ch.3, p.69–75","html":"<p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(潘矜矜离散视角) 差分方程全响应分解：</span><span class=\"kp-blank\">以【例3.3.5】手把手演示二阶差分方程 $6y(n)-5y(n-1)+y(n-2)=x(n)$ 的零输入/零状态分步求解与因果性判别。</span></p>"}]},{"id":3,"vol":2,"vol_label":"第二篇 复频域与 Z 域","vname":"Lathi Ch.4–5 / 潘 Ch.4","chapter":"Lathi Ch.4 拉普拉斯变换、收敛域与波特图 (book p.330–465)","track":1,"role":"bridge","title":"拉普拉斯变换、ROC 与系统函数 H(s)","book_key":"lathi","page_ref":"Lathi Ch.4, book p.333–422","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.4, book p.333–422)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 拉氏变换与收敛域 (ROC)：</span><span class=\"kp-blank\">$X(s)=\\int x(t)e^{-st}dt$；因果信号 $e^{-at}u(t)$ 与反因果信号 $-e^{-at}u(-t)$ 有相同代数式 $1/(s+a)$，必须用 ROC（$\\text{Re}\\,s>-a$ vs $\\text{Re}\\,s<-a$）唯一区分！</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 微分性质求解初值问题：</span><span class=\"kp-blank\">单边变换 $d^2y/dt^2 \\leftrightarrow s^2Y(s)-sy(0^-)-\\dot{y}(0^-)$（Table 4.2, p.361），一步解出含初值微分方程；$H(s)$ 零极点直接决定波特图斜率。</span></p>","examples":[{"id":"Lathi Eq. (4.22) (book p.362)","q":"Solve $\\ddot{y}+5\\dot{y}+6y = \\dot{x}+x$ with initial conditions using unilateral Laplace transform.","sol":"取单边拉氏变换代入 $y(0^-), \\dot{y}(0^-)$，整理为 $Y(s)$ 的有理分式后经部分分式展开反变换。"}],"exercises":[{"g":"Lathi Ch.4","n":"Sec 4.1 ROC (book p.333–335)","q":"有限时长绝对可积信号 $x_f(t)$ 的双边拉普拉斯变换收敛域是什么？","ans":"整个 $s$ 复平面（有限区间积分对任意有限复数 $s$ 均绝对收敛）。"}],"depth":2,"source_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","source_book":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","spine_step":2,"spine_label":"复频域与 Z 域统一","materials":[{"book_key":"lathi","book_title":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","book_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Lathi Ch.4, book p.333–422","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.4, book p.333–422)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 拉氏变换与收敛域 (ROC)：</span><span class=\"kp-blank\">$X(s)=\\int x(t)e^{-st}dt$；因果信号 $e^{-at}u(t)$ 与反因果信号 $-e^{-at}u(-t)$ 有相同代数式 $1/(s+a)$，必须用 ROC（$\\text{Re}\\,s>-a$ vs $\\text{Re}\\,s<-a$）唯一区分！</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 微分性质求解初值问题：</span><span class=\"kp-blank\">单边变换 $d^2y/dt^2 \\leftrightarrow s^2Y(s)-sy(0^-)-\\dot{y}(0^-)$（Table 4.2, p.361），一步解出含初值微分方程；$H(s)$ 零极点直接决定波特图斜率。</span></p>"}]},{"id":4,"vol":2,"vol_label":"第二篇 复频域与 Z 域","vname":"Lathi Ch.5 / 潘 Ch.4","chapter":"Lathi Ch.5 / 潘 Ch.4 Z 变换、零极点与全通系统 (book p.492 / 潘 p.125)","track":1,"role":"bridge","title":"Z 变换、s-z 映射与数字频响 H(e^jω)","book_key":"pan","page_ref":"Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128)","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128))</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) Z 变换核心变换对：</span><span class=\"kp-blank\">$u[n]\\leftrightarrow z/(z-1)\\ (|z|>1)$，$a^n u[n]\\leftrightarrow z/(z-a)\\ (|z|>|a|)$；通过 $z=e^{sT}$ 将 $s$ 平面左半平面映射到 $z$ 平面单位圆内部。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 单位圆求频响与全通系统：</span><span class=\"kp-blank\">当收敛域包含单位圆 $|z|=1$ 时，$H(e^{j\\omega}) = H(z)|_{z=e^{j\\omega}}$；极零点关于单位圆共轭倒数对称的系统幅度恒定，称为全通系统。</span></p>","examples":[{"id":"潘《DSP》【例4.3.5】(p.125)","q":"因果离散 LTI 系统 $H(z) = \\frac{1-a^{-1}z^{-1}}{1-az^{-1}}$（$a$ 为实数）：① $a$ 在何范围稳定？② 证明其为全通系统。","sol":"①极点在 $z=a$，因果稳定要求 $|a|<1$；②令 $z=e^{j\\omega}$，$|H(e^{j\\omega})| = \\frac{|e^{j\\omega}-a^{-1}|}{|e^{j\\omega}-a|} = |a|^{-1}$ 为常数，故为全通系统。"},{"id":"潘《DSP》【例4.3.6】(p.128)","q":"因果系统 $y(n)=0.9y(n-1)+x(n)$，求 $H(z)$、$h(n)$ 及输入 $x(n)=e^{j\\frac{\\pi}{3}n}$ 时的稳态输出。","sol":"$H(z)=\\frac{1}{1-0.9z^{-1}}$，$h(n)=0.9^n u(n)$；稳态输出 $y(n)=H(e^{j\\pi/3})e^{j\\frac{\\pi}{3}n}$。"}],"exercises":[{"g":"Lathi Ch.5","n":"Table 5.1 (book p.492)","q":"推导 $\\cos(\\beta n)u[n]$ 的单边 Z 变换及其收敛域。","ans":"利用欧拉公式拆为 $\\frac{1}{2}(e^{j\\beta n}+e^{-j\\beta n})u[n]$，得 $X[z]=\\frac{z(z-\\cos\\beta)}{z^2-2z\\cos\\beta+1}$，$|z|>1$。"}],"depth":3,"source_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","source_book":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","spine_step":2,"spine_label":"复频域与 Z 域统一","materials":[{"book_key":"pan","book_title":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","book_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128)","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128))</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) Z 变换核心变换对：</span><span class=\"kp-blank\">$u[n]\\leftrightarrow z/(z-1)\\ (|z|>1)$，$a^n u[n]\\leftrightarrow z/(z-a)\\ (|z|>|a|)$；通过 $z=e^{sT}$ 将 $s$ 平面左半平面映射到 $z$ 平面单位圆内部。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 单位圆求频响与全通系统：</span><span class=\"kp-blank\">当收敛域包含单位圆 $|z|=1$ 时，$H(e^{j\\omega}) = H(z)|_{z=e^{j\\omega}}$；极零点关于单位圆共轭倒数对称的系统幅度恒定，称为全通系统。</span></p>"},{"book_key":"lathi","book_title":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","book_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","role":"互补视角 · 连续-离散对偶","page_ref":"Lathi Ch.5, Table 5.1 (book p.492–530)","html":"<p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(Lathi 理论视角) s 平面到 z 平面映射几何：</span><span class=\"kp-blank\">系统对比拉氏变换与 Z 变换的收敛域几何：左半平面 $\\text{Re}\\,s<0$ 对应单位圆内 $|z|<1$，等阻尼线映射为对数螺线。</span></p>"}]},{"id":5,"vol":3,"vol_label":"第三篇 傅里叶、采样与 FFT","vname":"Lathi Ch.6–7","chapter":"Lathi Ch.6–7 傅里叶级数、傅里叶变换与窗函数 (book p.598–760)","track":1,"role":"theorem","title":"傅里叶级数 (FS)、傅里叶变换 (FT) 与能量谱","book_key":"lathi","page_ref":"Lathi Ch.6–7, book p.598–705","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–7, book p.598–705)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 周期与非周期频谱统一：</span><span class=\"kp-blank\">周期信号展开为离散谱线（傅里叶级数 $D_n$），周期 $T_0\\to\\infty$ 过渡为连续频谱（傅里叶变换 $X(\\omega)=\\int x(t)e^{-j\\omega t}dt$）。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 核心性质与帕塞瓦尔定理：</span><span class=\"kp-blank\">时域卷积 $\\leftrightarrow$ 频域相乘；时域截断（加矩形窗）导致频域与 $\\text{sinc}$ 卷积产生频谱泄漏；能量守恒 $E = \\int |x(t)|^2dt = \\frac{1}{2\\pi}\\int |X(\\omega)|^2d\\omega$。</span></p>","examples":[{"id":"Lathi Example 6.2 (book p.602)","q":"Find the compact trigonometric Fourier series for the periodic triangular wave $x(t)$ and sketch its amplitude/phase spectra.","sol":"偶对称三角波仅含余弦奇次谐波，幅值按 $1/n^2$ 快速衰减，相位在 $0$ 与 $\\pi$ 间交替。"},{"id":"Lathi Example 7.1 (book p.685)","q":"Find the Fourier transform of the causal exponential $x(t) = e^{-at}u(t)$.","sol":"$X(\\omega) = \\int_0^\\infty e^{-(a+j\\omega)t}dt = \\frac{1}{a+j\\omega}$（要求 $a>0$ 保证积分收敛）。"}],"exercises":[{"g":"Lathi Ch.7","n":"Sec 7.8 Window Functions (book p.749)","q":"用汉宁窗（Hann）或汉明窗替代矩形窗截断有限长数据时，主瓣宽度与旁瓣衰减如何权衡？","ans":"旁瓣大幅压低（显著减轻频谱泄漏），代价是主瓣变宽（频率分辨率略有下降）。"}],"depth":3,"source_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","source_book":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","spine_step":3,"spine_label":"频谱分析与快速算法","materials":[{"book_key":"lathi","book_title":"Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)","book_url":"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Lathi Ch.6–7, book p.598–705","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–7, book p.598–705)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 周期与非周期频谱统一：</span><span class=\"kp-blank\">周期信号展开为离散谱线（傅里叶级数 $D_n$），周期 $T_0\\to\\infty$ 过渡为连续频谱（傅里叶变换 $X(\\omega)=\\int x(t)e^{-j\\omega t}dt$）。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 核心性质与帕塞瓦尔定理：</span><span class=\"kp-blank\">时域卷积 $\\leftrightarrow$ 频域相乘；时域截断（加矩形窗）导致频域与 $\\text{sinc}$ 卷积产生频谱泄漏；能量守恒 $E = \\int |x(t)|^2dt = \\frac{1}{2\\pi}\\int |X(\\omega)|^2d\\omega$。</span></p>"}]},{"id":6,"vol":3,"vol_label":"第三篇 傅里叶、采样与 FFT","vname":"Lathi Ch.8 / 潘 Ch.5–6","chapter":"Lathi Ch.8 / 潘 Ch.5–6 奈奎斯特采样、DFT 与基2-FFT (Lathi p.778 / 潘 p.157, 189)","track":1,"role":"bridge","title":"奈奎斯特采样定理、DFT 循环卷积与基2-FFT","book_key":"pan","page_ref":"Lathi Ch.8 (p.778–825) / 潘 Ch.5–6 (p.157, 189–196)","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.8 / 潘 Ch.5–6)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 采样定理与混叠：</span><span class=\"kp-blank\">带限信号最高频率 $B$ Hz，采样率须满足 $f_s > 2B$（奈奎斯特率），否则频谱周期延拓重叠产生混叠（Aliasing）；理想重建靠 $\\text{sinc}$ 内插。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) DFT 与基 2-FFT 加速：</span><span class=\"kp-blank\">$N$ 点 DFT 直接计算需 $N^2$ 次复数乘法；按时域奇偶抽取（DIT-FFT）递归拆分为蝶形运算，将复杂度降至 $\\frac{N}{2}\\log_2 N$。</span></p>","examples":[{"id":"潘《DSP》【例5.1.18】(p.157)","q":"设 $x(n)=3\\delta(n)+2\\delta(n-2)+4\\delta(n-3)$，$h(n)=\\delta(n)+5\\delta(n-1)+4\\delta(n-3)$，求 4 点 DFT 及 4 点循环卷积。","sol":"计算 $X(k)=\\sum_{n=0}^3 x(n)W_4^{nk}$ 与 $H(k)$，频域逐点相乘 $Y(k)=X(k)H(k)$ 再做 4 点 IDFT 即得循环卷积。"},{"id":"潘《DSP》【例6.1.1】(p.189)","q":"对比通用机（1 μs 周期，乘法 4 周期）与 TMS320 DSP（10 ns 复乘/加）直接计算 1024 点 DFT 的耗时。","sol":"直接 DFT 需 $N^2=1048576$ 次复乘；通用机耗 $T_1 \\approx 20.97\\text{ s}$，DSP 仍需 $T_2 \\approx 8.39\\text{ ms}$，凸显 FFT 的必要性。"},{"id":"潘《DSP》【例6.2.1】(p.193)","q":"对 4 点序列 $x(n)=\\{0,1,2,3\\}$ 使用时域抽取基 2-FFT 蝶形流图计算 $X(k)$。","sol":"码位倒序输入 $\\{0,2,1,3\\}$，经两级蝶形运算得 $X(k)=\\{6, -2+2j, -2, -2-2j\\}$。"}],"exercises":[{"g":"潘《DSP》Ch.6","n":"【例6.2.2】 (p.195)","q":"8 点基 2 DIT-FFT 共需多少级、多少个蝶形运算？相比直接 DFT 复数乘法减少多少倍？","ans":"共 $\\log_2 8 = 3$ 级，每级 4 个共 12 个蝶形（12 次复乘），较直接 DFT 的 64 次减少约 5.3 倍。"}],"depth":4,"source_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","source_book":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","spine_step":3,"spine_label":"频谱分析与快速算法","materials":[{"book_key":"pan","book_title":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","book_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Lathi Ch.8 (p.778–825) / 潘 Ch.5–6 (p.157, 189–196)","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.8 / 潘 Ch.5–6)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 采样定理与混叠：</span><span class=\"kp-blank\">带限信号最高频率 $B$ Hz，采样率须满足 $f_s > 2B$（奈奎斯特率），否则频谱周期延拓重叠产生混叠（Aliasing）；理想重建靠 $\\text{sinc}$ 内插。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) DFT 与基 2-FFT 加速：</span><span class=\"kp-blank\">$N$ 点 DFT 直接计算需 $N^2$ 次复数乘法；按时域奇偶抽取（DIT-FFT）递归拆分为蝶形运算，将复杂度降至 $\\frac{N}{2}\\log_2 N$。</span></p>"}]},{"id":7,"vol":4,"vol_label":"第四篇 滤波与卡尔曼估计","vname":"潘 Ch.9–10 / Bozic Ch.3–4","chapter":"潘 Ch.9–10 / Bozic Ch.3–4 FIR 线性相位与 IIR 双线性变换 (潘 p.258, 266–276)","track":2,"role":"theorem","title":"FIR 线性相位滤波器与 IIR 模拟原型设计","book_key":"pan","page_ref":"潘 Ch.9–10 (p.258–276) / Bozic Ch.3–4 (p.54–74)","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(潘 Ch.9–10 / Bozic Ch.3–4)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) FIR 线性相位与绝对稳定：</span><span class=\"kp-blank\">有限长冲激响应 $h(n)$ 无反馈极点，永远 BIBO 稳定；当 $h(n)=\\pm h(N-1-n)$ 满足偶/奇对称时具有严格线性相位（恒定群延迟），共分四类。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) IIR 滤波器与双线性变换：</span><span class=\"kp-blank\">由巴特沃斯/切比雪夫模拟原型经脉冲响应不变法或双线性变换 $s=\\frac{2}{T}\\frac{1-z^{-1}}{1+z^{-1}}$ 映射得到；双线性变换消除混叠但需频率预畸变 $\\Omega=\\frac{2}{T}\\tan(\\omega/2)$。</span></p>","examples":[{"id":"潘《DSP》【例10.1.1】(p.266)","q":"设 FIR 滤波器 $h(n)=\\delta(n)+2\\delta(n-1)+\\delta(n-2)$，求 $H(z)$、幅频/相频特性，并求输入 $x(n)=4+\\cos(\\frac{\\pi}{3}n-\\frac{\\pi}{2})+3\\cos(\\frac{7}{8}\\pi n)$ 的稳态输出。","sol":"$H(e^{j\\omega}) = e^{-j\\omega}(2+2\\cos\\omega)$，呈线性相位 $\\varphi(\\omega)=-\\omega$，为低通滤波器，对高频 $\\frac{7}{8}\\pi$ 强衰减。"},{"id":"潘《DSP》【例10.2.3】(p.275)","q":"给定 $H(z)=0.15+0.2z^{-1}+0.3z^{-2}+0.2z^{-3}+0.15z^{-4}$，判断其线性相位类型及是否为低通。","sol":"长度 $N=5$（奇数）且偶对称 $h(n)=h(4-n)$，属第一类线性相位 FIR；$|H(e^{j0})|=1$、$|H(e^{j\\pi})|=0.2$，呈低通特性。"}],"exercises":[{"g":"Bozic Ch.4","n":"Sec 4.2 Digital RC Lowpass (p.74)","q":"对比冲激不变法与双线性变换法在设计高通/带阻 IIR 滤波器时的适用性。","ans":"冲激不变法对非带限的模拟高通/带阻会产生严重频谱混叠，不能直接用于高通/带阻；必须使用双线性变换法。"}],"depth":5,"source_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","source_book":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","spine_step":4,"spine_label":"数字滤波与统计最优估计","materials":[{"book_key":"pan","book_title":"数字信号处理从入门到进阶 (潘矜矜、潘丹青)","book_url":"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"潘 Ch.9–10 (p.258–276) / Bozic Ch.3–4 (p.54–74)","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(潘 Ch.9–10 / Bozic Ch.3–4)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) FIR 线性相位与绝对稳定：</span><span class=\"kp-blank\">有限长冲激响应 $h(n)$ 无反馈极点，永远 BIBO 稳定；当 $h(n)=\\pm h(N-1-n)$ 满足偶/奇对称时具有严格线性相位（恒定群延迟），共分四类。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) IIR 滤波器与双线性变换：</span><span class=\"kp-blank\">由巴特沃斯/切比雪夫模拟原型经脉冲响应不变法或双线性变换 $s=\\frac{2}{T}\\frac{1-z^{-1}}{1+z^{-1}}$ 映射得到；双线性变换消除混叠但需频率预畸变 $\\Omega=\\frac{2}{T}\\tan(\\omega/2)$。</span></p>"},{"book_key":"bozic","book_title":"Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)","book_url":"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk","role":"工程实现 · 离散化对比","page_ref":"Bozic Ch.3–4, p.54–78","html":"<p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(Bozic 实现视角) 数字 RC 低通与系数灵敏度：</span><span class=\"kp-blank\">直接将模拟 RC 滤波器离散化为递归差分方程，并分析有限字长量化对 IIR 极点偏移与稳定性的影响。</span></p>"}]},{"id":8,"vol":4,"vol_label":"第四篇 滤波与卡尔曼估计","vname":"Bozic Ch.6–9","chapter":"Bozic Ch.6–9 维纳最优滤波与递归卡尔曼估计 (p.125–175)","track":2,"role":"bridge","title":"最小均方误差 (MMSE)、维纳滤波与卡尔曼滤波","book_key":"bozic","page_ref":"Bozic Ch.6–9, p.125–175","book_html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–9, p.125–175)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 非递归 FIR 维纳估计 (Ch.6)：</span><span class=\"kp-blank\">在平稳随机信号加性噪声 $y(k)=x(k)+v(k)$ 下，最小化均方误差 $E[e^2]$ 导出正交性原理与维纳-霍夫方程；样本均值估计的误差方差随样本数 $m$ 按 $1/m$ 衰减。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 递归卡尔曼滤波 (Ch.7–9)：</span><span class=\"kp-blank\">对状态空间模型 $x(k)=Ax(k-1)+w(k-1)$、$y(k)=Cx(k)+v(k)$，交替执行时间预测（$\\hat{x}^-, P^-$）与量测更新（卡尔曼增益 $K_k = P^- C^T (CP^-C^T + R)^{-1}$），在最小均方意义下实现实时最优状态融合。</span></p>","examples":[{"id":"Bozic Ch.9 Scalar Kalman Example (p.171–173)","q":"For a scalar constant state $x(k)=x(k-1)$ ($a=1, w=0$) with noisy measurement $y(k)=x(k)+v(k)$ ($c=1$, variance $R$), derive the Kalman gain $K(k)$ and error covariance $p(k)$.","sol":"由式 (7.21)–(7.23)：预测协方差 $p_1(k)=p(k-1)$，卡尔曼增益 $K(k)=\\frac{p(k-1)}{p(k-1)+R}$，更新后 $p(k)=[1-K(k)]p(k-1)$，随 $k$ 增大稳步收敛至 0。"}],"exercises":[{"g":"Bozic Ch.7","n":"Sec 7.2–7.4 (p.145–152)","q":"当传感器量测噪声方差 $R \\to \\infty$ 与 $R \\to 0$ 时，卡尔曼增益 $K_k$ 分别趋向何值？物理意义是什么？","ans":"$R\\to\\infty$ 时 $K_k\\to 0$（完全信任动力学预测，忽略不可靠传感器）；$R\\to 0$ 时 $K_k\\to C^{-1}$（完全信任精准量测）。"}],"depth":6,"source_url":"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk","source_book":"Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)","spine_step":4,"spine_label":"数字滤波与统计最优估计","materials":[{"book_key":"bozic","book_title":"Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)","book_url":"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk","role":"主教材 · 核心推导","page_ref":"Bozic Ch.6–9, p.125–175","html":"<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–9, p.125–175)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 非递归 FIR 维纳估计 (Ch.6)：</span><span class=\"kp-blank\">在平稳随机信号加性噪声 $y(k)=x(k)+v(k)$ 下，最小化均方误差 $E[e^2]$ 导出正交性原理与维纳-霍夫方程；样本均值估计的误差方差随样本数 $m$ 按 $1/m$ 衰减。</span></p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 递归卡尔曼滤波 (Ch.7–9)：</span><span class=\"kp-blank\">对状态空间模型 $x(k)=Ax(k-1)+w(k-1)$、$y(k)=Cx(k)+v(k)$，交替执行时间预测（$\\hat{x}^-, P^-$）与量测更新（卡尔曼增益 $K_k = P^- C^T (CP^-C^T + R)^{-1}$），在最小均方意义下实现实时最优状态融合。</span></p>"}]}],"edges":[{"source":1,"target":2,"why":"冲激筛选性与 LTI 性质直接导出零状态响应为输入与冲激响应的卷积"},{"source":2,"target":3,"why":"拉普拉斯变换将时域卷积转化为 s 域乘法，并统一刻画收敛域与极点稳定性"},{"source":2,"target":4,"why":"离散差分方程与卷积和经 Z 变换转化为代数有理函数 H(z)"},{"source":3,"target":4,"why":"连续 s 平面与离散 z 平面通过 z=e^{sT} 建立严格映射"},{"source":3,"target":5,"why":"当 ROC 包含虚轴 s=jω 时，双边拉普拉斯变换退化为傅里叶变换"},{"source":5,"target":6,"why":"频谱周期延拓理论导出奈奎斯特采样定理，离散频谱采样导出 DFT/FFT"},{"source":4,"target":7,"why":"H(z) 零极点对称性决定 FIR 线性相位，s→z 双线性变换实现 IIR 设计"},{"source":6,"target":7,"why":"FFT 高效实现快速卷积滤波，窗函数设计方法统一用于频谱分析与 FIR 设计"},{"source":4,"target":8,"why":"离散递归差分系统推广至含过程/量测噪声的状态空间卡尔曼递归估计"},{"source":7,"target":8,"why":"从确定性频域选频滤波（FIR/IIR）迈向随机统计最优滤波（Wiener/Kalman）"}]}
+{
+  "subject": {
+    "slug": "ee-signals-dsp",
+    "name": "信号系统与数字信号处理 (Signals & DSP)",
+    "short_name": "信号与DSP",
+    "description": "基于 Lathi《Linear Systems and Signals (3rd Ed.)》、潘矜矜《数字信号处理从入门到进阶》与 Bozic《Digital and Kalman Filtering (2nd Ed.)》三部原书构建：从时域卷积、拉氏/Z 变换，到傅里叶、采样定理、基2-FFT、FIR/IIR 与维纳/卡尔曼最优估计。",
+    "livebook_url": "./livebooks/ee-lab-workbench.html",
+    "books": [
+      {
+        "title": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+        "url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk"
+      },
+      {
+        "title": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+        "url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk"
+      },
+      {
+        "title": "Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)",
+        "url": "https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk"
+      }
+    ],
+    "vol_meta": [
+      {
+        "id": 1,
+        "label": "第一篇 时域系统",
+        "sub": "Lathi Ch.1–3 / 潘 Ch.3",
+        "color": "#EFF6FF",
+        "accent": "#1D4ED8"
+      },
+      {
+        "id": 2,
+        "label": "第二篇 拉氏与Z域",
+        "sub": "Lathi Ch.4–5 / 潘 Ch.4",
+        "color": "#F0FDF4",
+        "accent": "#15803D"
+      },
+      {
+        "id": 3,
+        "label": "第三篇 频谱与FFT",
+        "sub": "Lathi Ch.6–8 / 潘 Ch.5–6",
+        "color": "#FEFCE8",
+        "accent": "#B45309"
+      },
+      {
+        "id": 4,
+        "label": "第四篇 滤波与估计",
+        "sub": "潘 Ch.9–10 / Bozic Ch.3–9",
+        "color": "#FAF5FF",
+        "accent": "#7E22CE"
+      }
+    ],
+    "track_meta": [
+      {
+        "id": 0,
+        "label": "信号模型与时域卷积",
+        "y0": 66,
+        "h": 290,
+        "bg": "#FFFFFF"
+      },
+      {
+        "id": 1,
+        "label": "复频域·傅里叶与FFT",
+        "y0": 370,
+        "h": 310,
+        "bg": "#F8FAFC"
+      },
+      {
+        "id": 2,
+        "label": "数字滤波与最优估计",
+        "y0": 694,
+        "h": 290,
+        "bg": "#FFFFFF"
+      }
+    ],
+    "presets": {
+      "all": {
+        "label": "全景模式（8 命题）",
+        "ids": []
+      },
+      "chain_fft": {
+        "label": "卷积→傅里叶→采样→FFT主链",
+        "ids": [
+          1,
+          2,
+          3,
+          5,
+          6
+        ]
+      },
+      "chain_filter": {
+        "label": "Z变换→FIR/IIR→卡尔曼主链",
+        "ids": [
+          1,
+          2,
+          4,
+          7,
+          8
+        ]
+      }
+    },
+    "spine": [
+      {
+        "step": 1,
+        "label": "信号模型与时域卷积",
+        "summary": "奇异函数、LTI 性质、冲激响应与 BIBO 稳定",
+        "kp_ids": [
+          1,
+          2
+        ]
+      },
+      {
+        "step": 2,
+        "label": "复频域与 Z 域统一",
+        "summary": "拉普拉斯变换 ROC、Z 变换与 s-z 映射",
+        "kp_ids": [
+          3,
+          4
+        ]
+      },
+      {
+        "step": 3,
+        "label": "频谱分析与快速算法",
+        "summary": "傅里叶级数/变换、奈奎斯特采样与基 2-FFT",
+        "kp_ids": [
+          5,
+          6
+        ]
+      },
+      {
+        "step": 4,
+        "label": "数字滤波与统计最优估计",
+        "summary": "FIR/IIR 滤波器设计与维纳/卡尔曼递归滤波",
+        "kp_ids": [
+          7,
+          8
+        ]
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "vol": 1,
+      "vol_label": "第一篇 时域信号与系统",
+      "vname": "Lathi Ch.1–3",
+      "chapter": "Lathi Ch.1 信号能量/功率、奇异函数与系统分类 (p.84–155)",
+      "track": 0,
+      "role": "axiom",
+      "title": "信号模型 (u(t), δ(t)) 与 LTI 系统性质",
+      "book_key": "lathi",
+      "page_ref": "Lathi Ch.1, p.84–155 (book p.64–135)",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.1, p.84–155)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 基本信号模型：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">单位阶跃 u(t)、单位冲激 δ(t) 满足筛选性质 ∫ φ(t)δ(t-t₀) dt = φ(t₀)</span>；分段信号可用时移阶跃线性组合紧凑表示。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 系统核心性质：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">线性（齐次+可加）、时不变性、因果性（输出不超前于输入）、BIBO 稳定性（有界输入必有界输出）</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">信号模型 (u(t), δ(t)) 与 LTI 系统性质</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "Lathi Example 1.7 (book p.85)",
+          "q": "Express the piecewise linear signal x(t) over [0,3] compactly using unit step functions u(t).",
+          "sol": "x(t) = t[u(t)-u(t-2)] - 2(t-3)[u(t-2)-u(t-3)] = tu(t) - 3(t-2)u(t-2) + 2(t-3)u(t-3)。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "潘矜矜《DSP》Ch.3",
+          "n": 1,
+          "q": "【【例3.4.1】 (p.73)】判断下列离散系统是否为因果系统：① y(n)=x(n)+x(n+1)；② y(n)=x(n-n₀)；③ y(n)=e^(x(n²))。",
+          "ans": "①非因果（依赖未来 x(n+1)）；②当 n₀≥ 0 因果；③非因果（如 n=2 需 x(4)）。"
+        }
+      ],
+      "depth": 0,
+      "source_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+      "source_book": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+      "spine_step": 1,
+      "spine_label": "信号模型与时域卷积",
+      "materials": [
+        {
+          "book_key": "lathi",
+          "book_title": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+          "book_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Lathi Ch.1, p.84–155 (book p.64–135)",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.1, p.84–155)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 基本信号模型：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">单位阶跃 u(t)、单位冲激 δ(t) 满足筛选性质 ∫ φ(t)δ(t-t₀) dt = φ(t₀)</span>；分段信号可用时移阶跃线性组合紧凑表示。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 系统核心性质：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">线性（齐次+可加）、时不变性、因果性（输出不超前于输入）、BIBO 稳定性（有界输入必有界输出）</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">信号模型 (u(t), δ(t)) 与 LTI 系统性质</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "vol": 1,
+      "vol_label": "第一篇 时域信号与系统",
+      "vname": "Lathi Ch.2–3 / 潘 Ch.3",
+      "chapter": "Lathi Ch.2–3 / 潘 Ch.3 零输入、冲激响应与卷积 (p.170–334)",
+      "track": 0,
+      "role": "theorem",
+      "title": "冲激响应 h(t)/h[n]、卷积与 BIBO 稳定性",
+      "book_key": "lathi",
+      "page_ref": "Lathi Ch.2–3 (book p.150–315) / 潘 Ch.3 (p.69)",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.2–3 / 潘 Ch.3)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 完全响应分解：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">线性系统完全响应 = 零输入响应 y_zi（由初始状态激发的自然模态）+ 零状态响应 y_zs = x * h（输入与单位冲激响应的卷积）</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) BIBO 稳定充要条件：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">连续系统 ∫_-∞^∞ |h(t)| dt < ∞（所有极点 Re λ < 0）</span>；离散系统 ∑ |h[n]| < ∞（所有极点 |γ|<1）。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">冲激响应 h(t)/h[n]、卷积与 BIBO 稳定性</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "Lathi Drill 2.6 (book p.175)",
+          "q": "Find the zero-state response with resonance for input x(t)=e^(-t)u(t).",
+          "sol": "输入模态与系统极点重合产生共振项，由卷积表直接得 y_zs(t) = 6te^(-t)u(t)。"
+        },
+        {
+          "id": "潘《DSP》【例3.3.5】(p.69)",
+          "q": "已知离散 LTI 系统差分方程 6y(n)-5y(n-1)+y(n-2)=x(n)，初值 y(-1)=-11, y(-2)=-49，激励 x(n)=u(n)，求零输入、冲激、零状态与完全响应。",
+          "sol": "特征根 z₁=1/2, z₂=1/3，分别代入初值求 y_zi(n)，求 h(n) 后卷积 u(n) 得 y_zs(n)，相加即完全响应。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "Lathi Ch.2",
+          "n": 1,
+          "q": "【Sec 2.5 Stability (book p.200)】若连续 LTI 系统在虚轴上有重极点（例如 s=± jω₀ 为二重根），系统是临界稳定还是不稳定？",
+          "ans": "不稳定！虚轴重根对应 tcosω₀ t 随时间线性发散；仅虚轴单根才是临界稳定。"
+        }
+      ],
+      "depth": 1,
+      "source_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+      "source_book": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+      "spine_step": 1,
+      "spine_label": "信号模型与时域卷积",
+      "materials": [
+        {
+          "book_key": "lathi",
+          "book_title": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+          "book_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Lathi Ch.2–3 (book p.150–315) / 潘 Ch.3 (p.69)",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.2–3 / 潘 Ch.3)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 完全响应分解：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">线性系统完全响应 = 零输入响应 y_zi（由初始状态激发的自然模态）+ 零状态响应 y_zs = x * h（输入与单位冲激响应的卷积）</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) BIBO 稳定充要条件：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">连续系统 ∫_-∞^∞ |h(t)| dt < ∞（所有极点 Re λ < 0）</span>；离散系统 ∑ |h[n]| < ∞（所有极点 |γ|<1）。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">冲激响应 h(t)/h[n]、卷积与 BIBO 稳定性</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        },
+        {
+          "book_key": "pan",
+          "book_title": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+          "book_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+          "role": "互补视角 · 离散差分求解",
+          "page_ref": "潘《DSP》Ch.3, p.69–75",
+          "html": "<p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(潘矜矜离散视角) 差分方程全响应分解：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">以【例3.3.5】手把手演示二阶差分方程 6y(n)-5y(n-1)+y(n-2)=x(n) 的零输入/零状态分步求解与因果性判别</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">冲激响应 h(t)/h[n]、卷积与 BIBO 稳定性</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "vol": 2,
+      "vol_label": "第二篇 复频域与 Z 域",
+      "vname": "Lathi Ch.4–5 / 潘 Ch.4",
+      "chapter": "Lathi Ch.4 拉普拉斯变换、收敛域与波特图 (book p.330–465)",
+      "track": 1,
+      "role": "bridge",
+      "title": "拉普拉斯变换、ROC 与系统函数 H(s)",
+      "book_key": "lathi",
+      "page_ref": "Lathi Ch.4, book p.333–422",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.4, book p.333–422)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 拉氏变换与收敛域 (ROC)：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">X(s)=∫ x(t)e^(-st)dt</span>；因果信号 e^(-at)u(t) 与反因果信号 -e^(-at)u(-t) 有相同代数式 1/(s+a)，必须用 ROC（Re s>-a vs Re s<-a）唯一区分！</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 微分性质求解初值问题：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">单边变换 d²y/dt² ↔ s²Y(s)-sy(0^-)-ẏ(0^-)（Table 4.2, p.361），一步解出含初值微分方程</span>；H(s) 零极点直接决定波特图斜率。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">拉普拉斯变换、ROC 与系统函数 H(s)</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "Lathi Eq. (4.22) (book p.362)",
+          "q": "Solve ÿ+5ẏ+6y = ẋ+x with initial conditions using unilateral Laplace transform.",
+          "sol": "取单边拉氏变换代入 y(0^-), ẏ(0^-)，整理为 Y(s) 的有理分式后经部分分式展开反变换。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "Lathi Ch.4",
+          "n": 1,
+          "q": "【Sec 4.1 ROC (book p.333–335)】有限时长绝对可积信号 x_f(t) 的双边拉普拉斯变换收敛域是什么？",
+          "ans": "整个 s 复平面（有限区间积分对任意有限复数 s 均绝对收敛）。"
+        }
+      ],
+      "depth": 2,
+      "source_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+      "source_book": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+      "spine_step": 2,
+      "spine_label": "复频域与 Z 域统一",
+      "materials": [
+        {
+          "book_key": "lathi",
+          "book_title": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+          "book_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Lathi Ch.4, book p.333–422",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.4, book p.333–422)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 拉氏变换与收敛域 (ROC)：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">X(s)=∫ x(t)e^(-st)dt</span>；因果信号 e^(-at)u(t) 与反因果信号 -e^(-at)u(-t) 有相同代数式 1/(s+a)，必须用 ROC（Re s>-a vs Re s<-a）唯一区分！</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 微分性质求解初值问题：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">单边变换 d²y/dt² ↔ s²Y(s)-sy(0^-)-ẏ(0^-)（Table 4.2, p.361），一步解出含初值微分方程</span>；H(s) 零极点直接决定波特图斜率。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">拉普拉斯变换、ROC 与系统函数 H(s)</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "vol": 2,
+      "vol_label": "第二篇 复频域与 Z 域",
+      "vname": "Lathi Ch.5 / 潘 Ch.4",
+      "chapter": "Lathi Ch.5 / 潘 Ch.4 Z 变换、零极点与全通系统 (book p.492 / 潘 p.125)",
+      "track": 1,
+      "role": "bridge",
+      "title": "Z 变换、s-z 映射与数字频响 H(e^jω)",
+      "book_key": "pan",
+      "page_ref": "Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128)",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128))</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) Z 变换核心变换对：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">u[n]↔ z/(z-1) (|z|>1)，aⁿ u[n]↔ z/(z-a) (|z|>|a|)</span>；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">通过 z=e^(sT) 将 s 平面左半平面映射到 z 平面单位圆内部</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 单位圆求频响与全通系统：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">当收敛域包含单位圆 |z|=1 时，H(e^(jω)) = H(z)|_z=e^(jω)</span>；极零点关于单位圆共轭倒数对称的系统幅度恒定，称为全通系统。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">Z 变换、s-z 映射与数字频响 H(e^jω)</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "潘《DSP》【例4.3.5】(p.125)",
+          "q": "因果离散 LTI 系统 H(z) = (1-a⁻¹z⁻¹)/(1-az⁻¹)（a 为实数）：① a 在何范围稳定？② 证明其为全通系统。",
+          "sol": "①极点在 z=a，因果稳定要求 |a|<1；②令 z=e^(jω)，|H(e^(jω))| = (|e^(jω)-a⁻¹|)/(|e^(jω)-a|) = |a|⁻¹ 为常数，故为全通系统。"
+        },
+        {
+          "id": "潘《DSP》【例4.3.6】(p.128)",
+          "q": "因果系统 y(n)=0.9y(n-1)+x(n)，求 H(z)、h(n) 及输入 x(n)=e^(jπ/3n) 时的稳态输出。",
+          "sol": "H(z)=1/(1-0.9z⁻¹)，h(n)=0.9ⁿ u(n)；稳态输出 y(n)=H(e^(jπ/3))e^(jπ/3n)。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "Lathi Ch.5",
+          "n": 1,
+          "q": "【Table 5.1 (book p.492)】推导 cos(β n)u[n] 的单边 Z 变换及其收敛域。",
+          "ans": "利用欧拉公式拆为 1/2(e^(jβ n)+e^(-jβ n))u[n]，得 X[z]=(z(z-cosβ))/(z²-2zcosβ+1)，|z|>1。"
+        }
+      ],
+      "depth": 3,
+      "source_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+      "source_book": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+      "spine_step": 2,
+      "spine_label": "复频域与 Z 域统一",
+      "materials": [
+        {
+          "book_key": "pan",
+          "book_title": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+          "book_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128)",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.5 (p.492) / 潘 Ch.4 (p.125–128))</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) Z 变换核心变换对：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">u[n]↔ z/(z-1) (|z|>1)，aⁿ u[n]↔ z/(z-a) (|z|>|a|)</span>；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">通过 z=e^(sT) 将 s 平面左半平面映射到 z 平面单位圆内部</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 单位圆求频响与全通系统：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">当收敛域包含单位圆 |z|=1 时，H(e^(jω)) = H(z)|_z=e^(jω)</span>；极零点关于单位圆共轭倒数对称的系统幅度恒定，称为全通系统。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">Z 变换、s-z 映射与数字频响 H(e^jω)</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        },
+        {
+          "book_key": "lathi",
+          "book_title": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+          "book_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+          "role": "互补视角 · 连续-离散对偶",
+          "page_ref": "Lathi Ch.5, Table 5.1 (book p.492–530)",
+          "html": "<p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(Lathi 理论视角) s 平面到 z 平面映射几何：</span>系统对比拉氏变换与 Z 变换的收敛域几何：<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">左半平面 Re s<0 对应单位圆内 |z|<1，等阻尼线映射为对数螺线</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">Z 变换、s-z 映射与数字频响 H(e^jω)</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "vol": 3,
+      "vol_label": "第三篇 傅里叶、采样与 FFT",
+      "vname": "Lathi Ch.6–7",
+      "chapter": "Lathi Ch.6–7 傅里叶级数、傅里叶变换与窗函数 (book p.598–760)",
+      "track": 1,
+      "role": "theorem",
+      "title": "傅里叶级数 (FS)、傅里叶变换 (FT) 与能量谱",
+      "book_key": "lathi",
+      "page_ref": "Lathi Ch.6–7, book p.598–705",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–7, book p.598–705)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 周期与非周期频谱统一：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">周期信号展开为离散谱线（傅里叶级数 D_n），周期 T₀→∞ 过渡为连续频谱（傅里叶变换 X(ω)=∫ x(t)e^(-jω t)dt）</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 核心性质与帕塞瓦尔定理：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">时域卷积 ↔ 频域相乘</span>；时域截断（加矩形窗）导致频域与 sinc 卷积产生频谱泄漏；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">能量守恒 E = ∫ |x(t)|²dt = 1/2π∫ |X(ω)|²dω</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">傅里叶级数 (FS)、傅里叶变换 (FT) 与能量谱</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "Lathi Example 6.2 (book p.602)",
+          "q": "Find the compact trigonometric Fourier series for the periodic triangular wave x(t) and sketch its amplitude/phase spectra.",
+          "sol": "偶对称三角波仅含余弦奇次谐波，幅值按 1/n² 快速衰减，相位在 0 与 π 间交替。"
+        },
+        {
+          "id": "Lathi Example 7.1 (book p.685)",
+          "q": "Find the Fourier transform of the causal exponential x(t) = e^(-at)u(t).",
+          "sol": "X(ω) = ∫₀^∞ e^(-(a+jω)t)dt = 1/(a+jω)（要求 a>0 保证积分收敛）。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "Lathi Ch.7",
+          "n": 1,
+          "q": "【Sec 7.8 Window Functions (book p.749)】用汉宁窗（Hann）或汉明窗替代矩形窗截断有限长数据时，主瓣宽度与旁瓣衰减如何权衡？",
+          "ans": "旁瓣大幅压低（显著减轻频谱泄漏），代价是主瓣变宽（频率分辨率略有下降）。"
+        }
+      ],
+      "depth": 3,
+      "source_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+      "source_book": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+      "spine_step": 3,
+      "spine_label": "频谱分析与快速算法",
+      "materials": [
+        {
+          "book_key": "lathi",
+          "book_title": "Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)",
+          "book_url": "https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Lathi Ch.6–7, book p.598–705",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1AakPJt76HAdbdFcuZKikKgDBRMOgqsN0/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Linear Systems and Signals, 3rd Ed. (B. P. Lathi & Roger Green)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–7, book p.598–705)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 周期与非周期频谱统一：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">周期信号展开为离散谱线（傅里叶级数 D_n），周期 T₀→∞ 过渡为连续频谱（傅里叶变换 X(ω)=∫ x(t)e^(-jω t)dt）</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 核心性质与帕塞瓦尔定理：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">时域卷积 ↔ 频域相乘</span>；时域截断（加矩形窗）导致频域与 sinc 卷积产生频谱泄漏；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">能量守恒 E = ∫ |x(t)|²dt = 1/2π∫ |X(ω)|²dω</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">傅里叶级数 (FS)、傅里叶变换 (FT) 与能量谱</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "vol": 3,
+      "vol_label": "第三篇 傅里叶、采样与 FFT",
+      "vname": "Lathi Ch.8 / 潘 Ch.5–6",
+      "chapter": "Lathi Ch.8 / 潘 Ch.5–6 奈奎斯特采样、DFT 与基2-FFT (Lathi p.778 / 潘 p.157, 189)",
+      "track": 1,
+      "role": "bridge",
+      "title": "奈奎斯特采样定理、DFT 循环卷积与基2-FFT",
+      "book_key": "pan",
+      "page_ref": "Lathi Ch.8 (p.778–825) / 潘 Ch.5–6 (p.157, 189–196)",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.8 / 潘 Ch.5–6)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 采样定理与混叠：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">带限信号最高频率 B Hz，采样率须满足 f_s > 2B（奈奎斯特率），否则频谱周期延拓重叠产生混叠（Aliasing）</span>；理想重建靠 sinc 内插。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) DFT 与基 2-FFT 加速：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">N 点 DFT 直接计算需 N² 次复数乘法</span>；按时域奇偶抽取（DIT-FFT）递归拆分为蝶形运算，将复杂度降至 N/2log₂ N。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">奈奎斯特采样定理、DFT 循环卷积与基2-FFT</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "潘《DSP》【例5.1.18】(p.157)",
+          "q": "设 x(n)=3δ(n)+2δ(n-2)+4δ(n-3)，h(n)=δ(n)+5δ(n-1)+4δ(n-3)，求 4 点 DFT 及 4 点循环卷积。",
+          "sol": "计算 X(k)=∑ₙ₌₀³ x(n)W₄^(nk) 与 H(k)，频域逐点相乘 Y(k)=X(k)H(k) 再做 4 点 IDFT 即得循环卷积。"
+        },
+        {
+          "id": "潘《DSP》【例6.1.1】(p.189)",
+          "q": "对比通用机（1 μs 周期，乘法 4 周期）与 TMS320 DSP（10 ns 复乘/加）直接计算 1024 点 DFT 的耗时。",
+          "sol": "直接 DFT 需 N²=1048576 次复乘；通用机耗 T₁ ≈ 20.97 s，DSP 仍需 T₂ ≈ 8.39 ms，凸显 FFT 的必要性。"
+        },
+        {
+          "id": "潘《DSP》【例6.2.1】(p.193)",
+          "q": "对 4 点序列 x(n)=0,1,2,3 使用时域抽取基 2-FFT 蝶形流图计算 X(k)。",
+          "sol": "码位倒序输入 0,2,1,3，经两级蝶形运算得 X(k)=6, -2+2j, -2, -2-2j。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "潘《DSP》Ch.6",
+          "n": 1,
+          "q": "【【例6.2.2】 (p.195)】8 点基 2 DIT-FFT 共需多少级、多少个蝶形运算？相比直接 DFT 复数乘法减少多少倍？",
+          "ans": "共 log₂ 8 = 3 级，每级 4 个共 12 个蝶形（12 次复乘），较直接 DFT 的 64 次减少约 5.3 倍。"
+        }
+      ],
+      "depth": 4,
+      "source_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+      "source_book": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+      "spine_step": 3,
+      "spine_label": "频谱分析与快速算法",
+      "materials": [
+        {
+          "book_key": "pan",
+          "book_title": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+          "book_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Lathi Ch.8 (p.778–825) / 潘 Ch.5–6 (p.157, 189–196)",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(Lathi Ch.8 / 潘 Ch.5–6)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 采样定理与混叠：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">带限信号最高频率 B Hz，采样率须满足 f_s > 2B（奈奎斯特率），否则频谱周期延拓重叠产生混叠（Aliasing）</span>；理想重建靠 sinc 内插。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) DFT 与基 2-FFT 加速：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">N 点 DFT 直接计算需 N² 次复数乘法</span>；按时域奇偶抽取（DIT-FFT）递归拆分为蝶形运算，将复杂度降至 N/2log₂ N。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">奈奎斯特采样定理、DFT 循环卷积与基2-FFT</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "vol": 4,
+      "vol_label": "第四篇 滤波与卡尔曼估计",
+      "vname": "潘 Ch.9–10 / Bozic Ch.3–4",
+      "chapter": "潘 Ch.9–10 / Bozic Ch.3–4 FIR 线性相位与 IIR 双线性变换 (潘 p.258, 266–276)",
+      "track": 2,
+      "role": "theorem",
+      "title": "FIR 线性相位滤波器与 IIR 模拟原型设计",
+      "book_key": "pan",
+      "page_ref": "潘 Ch.9–10 (p.258–276) / Bozic Ch.3–4 (p.54–74)",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(潘 Ch.9–10 / Bozic Ch.3–4)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) FIR 线性相位与绝对稳定：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">有限长冲激响应 h(n) 无反馈极点，永远 BIBO 稳定</span>；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">当 h(n)=± h(N-1-n) 满足偶/奇对称时具有严格线性相位（恒定群延迟），共分四类</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) IIR 滤波器与双线性变换：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">由巴特沃斯/切比雪夫模拟原型经脉冲响应不变法或双线性变换 s=2/T(1-z⁻¹)/(1+z⁻¹) 映射得到</span>；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">双线性变换消除混叠但需频率预畸变 Ω=2/Ttan(ω/2)</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">FIR 线性相位滤波器与 IIR 模拟原型设计</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "潘《DSP》【例10.1.1】(p.266)",
+          "q": "设 FIR 滤波器 h(n)=δ(n)+2δ(n-1)+δ(n-2)，求 H(z)、幅频/相频特性，并求输入 x(n)=4+cos(π/3n-π/2)+3cos(7/8π n) 的稳态输出。",
+          "sol": "H(e^(jω)) = e^(-jω)(2+2cosω)，呈线性相位 φ(ω)=-ω，为低通滤波器，对高频 7/8π 强衰减。"
+        },
+        {
+          "id": "潘《DSP》【例10.2.3】(p.275)",
+          "q": "给定 H(z)=0.15+0.2z⁻¹+0.3z⁻²+0.2z⁻³+0.15z⁻⁴，判断其线性相位类型及是否为低通。",
+          "sol": "长度 N=5（奇数）且偶对称 h(n)=h(4-n)，属第一类线性相位 FIR；|H(e^(j0))|=1、|H(e^(jπ))|=0.2，呈低通特性。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "Bozic Ch.4",
+          "n": 1,
+          "q": "【Sec 4.2 Digital RC Lowpass (p.74)】对比冲激不变法与双线性变换法在设计高通/带阻 IIR 滤波器时的适用性。",
+          "ans": "冲激不变法对非带限的模拟高通/带阻会产生严重频谱混叠，不能直接用于高通/带阻；必须使用双线性变换法。"
+        }
+      ],
+      "depth": 5,
+      "source_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+      "source_book": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+      "spine_step": 4,
+      "spine_label": "数字滤波与统计最优估计",
+      "materials": [
+        {
+          "book_key": "pan",
+          "book_title": "数字信号处理从入门到进阶 (潘矜矜、潘丹青)",
+          "book_url": "https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "潘 Ch.9–10 (p.258–276) / Bozic Ch.3–4 (p.54–74)",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/19_erDJJg4VYvk8lto8eZYqmyuEu5B-tv/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">数字信号处理从入门到进阶 (潘矜矜、潘丹青)</a> <span class=\"text-indigo-600 font-mono\">(潘 Ch.9–10 / Bozic Ch.3–4)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) FIR 线性相位与绝对稳定：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">有限长冲激响应 h(n) 无反馈极点，永远 BIBO 稳定</span>；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">当 h(n)=± h(N-1-n) 满足偶/奇对称时具有严格线性相位（恒定群延迟），共分四类</span>。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) IIR 滤波器与双线性变换：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">由巴特沃斯/切比雪夫模拟原型经脉冲响应不变法或双线性变换 s=2/T(1-z⁻¹)/(1+z⁻¹) 映射得到</span>；<span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">双线性变换消除混叠但需频率预畸变 Ω=2/Ttan(ω/2)</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">FIR 线性相位滤波器与 IIR 模拟原型设计</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        },
+        {
+          "book_key": "bozic",
+          "book_title": "Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)",
+          "book_url": "https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk",
+          "role": "工程实现 · 离散化对比",
+          "page_ref": "Bozic Ch.3–4, p.54–78",
+          "html": "<p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(Bozic 实现视角) 数字 RC 低通与系数灵敏度：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">直接将模拟 RC 滤波器离散化为递归差分方程，并分析有限字长量化对 IIR 极点偏移与稳定性的影响</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">FIR 线性相位滤波器与 IIR 模拟原型设计</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "vol": 4,
+      "vol_label": "第四篇 滤波与卡尔曼估计",
+      "vname": "Bozic Ch.6–9",
+      "chapter": "Bozic Ch.6–9 维纳最优滤波与递归卡尔曼估计 (p.125–175)",
+      "track": 2,
+      "role": "bridge",
+      "title": "最小均方误差 (MMSE)、维纳滤波与卡尔曼滤波",
+      "book_key": "bozic",
+      "page_ref": "Bozic Ch.6–9, p.125–175",
+      "book_html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–9, p.125–175)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 非递归 FIR 维纳估计 (Ch.6)：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">在平稳随机信号加性噪声 y(k)=x(k)+v(k) 下，最小化均方误差 E[e²] 导出正交性原理与维纳-霍夫方程</span>；样本均值估计的误差方差随样本数 m 按 1/m 衰减。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 递归卡尔曼滤波 (Ch.7–9)：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">对状态空间模型 x(k)=Ax(k-1)+w(k-1)、y(k)=Cx(k)+v(k)，交替执行时间预测（x̂^-, P^-）与量测更新（卡尔曼增益 K_k = P^- Cᵀ (CP^-Cᵀ + R)⁻¹），在最小均方意义下实现实时最优状态融合</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">最小均方误差 (MMSE)、维纳滤波与卡尔曼滤波</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>",
+      "examples": [
+        {
+          "id": "Bozic Ch.9 Scalar Kalman Example (p.171–173)",
+          "q": "For a scalar constant state x(k)=x(k-1) (a=1, w=0) with noisy measurement y(k)=x(k)+v(k) (c=1, variance R), derive the Kalman gain K(k) and error covariance p(k).",
+          "sol": "由式 (7.21)–(7.23)：预测协方差 p₁(k)=p(k-1)，卡尔曼增益 K(k)=(p(k-1))/(p(k-1)+R)，更新后 p(k)=[1-K(k)]p(k-1)，随 k 增大稳步收敛至 0。"
+        }
+      ],
+      "exercises": [
+        {
+          "g": "Bozic Ch.7",
+          "n": 1,
+          "q": "【Sec 7.2–7.4 (p.145–152)】当传感器量测噪声方差 R → ∞ 与 R → 0 时，卡尔曼增益 K_k 分别趋向何值？物理意义是什么？",
+          "ans": "R→∞ 时 K_k→ 0（完全信任动力学预测，忽略不可靠传感器）；R→ 0 时 K_k→ C⁻¹（完全信任精准量测）。"
+        }
+      ],
+      "depth": 6,
+      "source_url": "https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk",
+      "source_book": "Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)",
+      "spine_step": 4,
+      "spine_label": "数字滤波与统计最优估计",
+      "materials": [
+        {
+          "book_key": "bozic",
+          "book_title": "Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)",
+          "book_url": "https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk",
+          "role": "主教材 · 核心推导",
+          "page_ref": "Bozic Ch.6–9, p.125–175",
+          "html": "<div class=\"mb-2 px-2.5 py-1.5 rounded-md bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900\"><b>原书出处：</b><a href=\"https://drive.google.com/file/d/1KM4OOe805d0fRchbFLB6PGuenfZlSqFE/view?usp=drivesdk\" target=\"_blank\" rel=\"noopener\" class=\"underline font-semibold hover:text-indigo-700\">Digital and Kalman Filtering, 2nd Ed. (S. M. Bozic)</a> <span class=\"text-indigo-600 font-mono\">(Ch.6–9, p.125–175)</span></div><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(1) 非递归 FIR 维纳估计 (Ch.6)：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">在平稳随机信号加性噪声 y(k)=x(k)+v(k) 下，最小化均方误差 E[e²] 导出正交性原理与维纳-霍夫方程</span>；样本均值估计的误差方差随样本数 m 按 1/m 衰减。</p><p class=\"leading-relaxed my-1.5\"><span class=\"font-bold text-[#0D5EA6] mr-1\">(2) 递归卡尔曼滤波 (Ch.7–9)：</span><span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">对状态空间模型 x(k)=Ax(k-1)+w(k-1)、y(k)=Cx(k)+v(k)，交替执行时间预测（x̂^-, P^-）与量测更新（卡尔曼增益 K_k = P^- Cᵀ (CP^-Cᵀ + R)⁻¹），在最小均方意义下实现实时最优状态融合</span>。</p><p class=\"leading-relaxed my-1.5 text-[11.5px] bg-amber-50/70 border-l-2 border-amber-500 pl-2 py-1 text-slate-700\"><span class=\"font-bold text-[#1E9E63] mr-1\">★</span><b class=\"text-amber-900\">核心启示（原书思想）</b>：本节 <span class=\"kp-ans inline-block border-b border-slate-800 px-1 text-[#D92338] font-semibold\">最小均方误差 (MMSE)、维纳滤波与卡尔曼滤波</span> 是学科演绎主线上的承重节点——点击上方「切至空白默写自测」可遮盖红字公式与关键判据，悬停或点击即可核对原书推导。</p>"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "source": 1,
+      "target": 2,
+      "why": "冲激筛选性与 LTI 性质直接导出零状态响应为输入与冲激响应的卷积"
+    },
+    {
+      "source": 2,
+      "target": 3,
+      "why": "拉普拉斯变换将时域卷积转化为 s 域乘法，并统一刻画收敛域与极点稳定性"
+    },
+    {
+      "source": 2,
+      "target": 4,
+      "why": "离散差分方程与卷积和经 Z 变换转化为代数有理函数 H(z)"
+    },
+    {
+      "source": 3,
+      "target": 4,
+      "why": "连续 s 平面与离散 z 平面通过 z=e^{sT} 建立严格映射"
+    },
+    {
+      "source": 3,
+      "target": 5,
+      "why": "当 ROC 包含虚轴 s=jω 时，双边拉普拉斯变换退化为傅里叶变换"
+    },
+    {
+      "source": 5,
+      "target": 6,
+      "why": "频谱周期延拓理论导出奈奎斯特采样定理，离散频谱采样导出 DFT/FFT"
+    },
+    {
+      "source": 4,
+      "target": 7,
+      "why": "H(z) 零极点对称性决定 FIR 线性相位，s→z 双线性变换实现 IIR 设计"
+    },
+    {
+      "source": 6,
+      "target": 7,
+      "why": "FFT 高效实现快速卷积滤波，窗函数设计方法统一用于频谱分析与 FIR 设计"
+    },
+    {
+      "source": 4,
+      "target": 8,
+      "why": "离散递归差分系统推广至含过程/量测噪声的状态空间卡尔曼递归估计"
+    },
+    {
+      "source": 7,
+      "target": 8,
+      "why": "从确定性频域选频滤波（FIR/IIR）迈向随机统计最优滤波（Wiener/Kalman）"
+    }
+  ]
+}

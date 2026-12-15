@@ -217,11 +217,18 @@ const BUILTIN_MATH_SNAPSHOT = {
   VIDEO_SECTIONS, KP_VIDEO_MAP, NODES, EDGE_WHY, KP_BODIES, SEC_PROBLEMS,
   VOL_META, TRACK_META, PRESET_CHAINS,
   presetOptionsHtml: document.getElementById("presetSelect").innerHTML,
+  treeRootFilterHtml: (document.getElementById("treeRootFilter") || {}).innerHTML || "",
+  fsrsVolFilterHtml: (document.getElementById("fsrsVolFilter") || {}).innerHTML || "",
   brandBadge: "几",
   brandTitle: "《中学数学实验教材》311 知识点 · 欧氏公理演绎全景图",
   defaultSelectedId: 305,
   allVolLabel: "全部 7 册",
   livebookUrl: null,
+  pillarMeta: [
+    { key: "ROOT_0", tr: 0, title: "数·代数与分析之根", sub: "算术通性 → 方程 → 多项式 → 实数极限", color: "#0D5EA6", fill: "#EFF6FF" },
+    { key: "ROOT_1", tr: 1, title: "数形合流与微积分之根", sub: "坐标化 → 函数 → 微商 → 定积分", color: "#D97706", fill: "#FFFBEB" },
+    { key: "ROOT_2", tr: 2, title: "形·欧氏与空间几何之根", sub: "实验几何 → 逻辑公理 → 向量 → 空间解析", color: "#059669", fill: "#ECFDF5" },
+  ],
 };
 window.ACTIVE_SUBJECT_SLUG = "math-1981-exp";
 window.ACTIVE_SUBJECT_LIVEBOOK = null;
@@ -250,6 +257,15 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     if (presetEl) presetEl.innerHTML = BUILTIN_MATH_SNAPSHOT.presetOptionsHtml;
     window.ACTIVE_SUBJECT_SLUG = "math-1981-exp";
     window.ACTIVE_SUBJECT_LIVEBOOK = null;
+    window.KP_MATERIALS = {};
+    window.ACTIVE_SUBJECT_SPINE = [];
+    state.activeMatIdx = -1;
+    if (typeof PILLAR_META !== "undefined") PILLAR_META = BUILTIN_MATH_SNAPSHOT.pillarMeta.map(x => ({ ...x }));
+    const trfMath = document.getElementById("treeRootFilter");
+    if (trfMath && BUILTIN_MATH_SNAPSHOT.treeRootFilterHtml) { trfMath.innerHTML = BUILTIN_MATH_SNAPSHOT.treeRootFilterHtml; trfMath.value = "all"; }
+    const fvfMath = document.getElementById("fsrsVolFilter");
+    if (fvfMath && BUILTIN_MATH_SNAPSHOT.fsrsVolFilterHtml) { fvfMath.innerHTML = BUILTIN_MATH_SNAPSHOT.fsrsVolFilterHtml; fvfMath.value = "0"; }
+    if (typeof treeState !== "undefined") treeState.rootFilter = "all";
     state.selectedId = BUILTIN_MATH_SNAPSHOT.defaultSelectedId;
     state.trail = [BUILTIN_MATH_SNAPSHOT.defaultSelectedId];
     state.volFilter = 0;
@@ -394,6 +410,38 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     document.getElementById("clearSearchBtn").classList.add("hidden");
     computeLayoutAndEdges();
     rebuildVolFilters(`全部 ${VOL_META.length} 篇`);
+    // Sync Axiom Growth Tree pillars & dropdown filters to active subject
+    const pillarColors = [
+      { color: "#0D5EA6", fill: "#EFF6FF" },
+      { color: "#D97706", fill: "#FFFBEB" },
+      { color: "#059669", fill: "#ECFDF5" },
+    ];
+    if (typeof PILLAR_META !== "undefined") {
+      PILLAR_META = [0, 1, 2].map(tr => {
+        const tm = TRACK_META[tr] || { name: `主线 ${tr + 1}` };
+        const trNodes = newNodes.filter(n => n.tr === tr);
+        const subPreview = trNodes.slice(0, 3).map(n => n.t.split(/[：:(（]/)[0].slice(0, 10)).join(" → ") || tm.name;
+        return { key: `ROOT_${tr}`, tr, title: tm.name, sub: subPreview, color: pillarColors[tr].color, fill: pillarColors[tr].fill };
+      });
+    }
+    const rootCount = newNodes.filter(n => n.r === "axiom" || !n.p || n.p.length === 0).length;
+    const trfEl = document.getElementById("treeRootFilter");
+    if (trfEl) {
+      trfEl.innerHTML = [
+        `<option value="all">全部三脉（${rootCount} 根 → ${newNodes.length} 节点）</option>`,
+        ...PILLAR_META.map(pm => `<option value="${pm.tr}">${pm.title}</option>`)
+      ].join("");
+      trfEl.value = "all";
+    }
+    const fvfEl = document.getElementById("fsrsVolFilter");
+    if (fvfEl) {
+      fvfEl.innerHTML = [
+        `<option value="0">全部 ${VOL_META.length} 篇</option>`,
+        ...VOL_META.map(vm => `<option value="${vm.v}">${vm.label}</option>`)
+      ].join("");
+      fvfEl.value = "0";
+    }
+    if (typeof treeState !== "undefined") treeState.rootFilter = "all";
   }
 
   // Rebuild full main canvas + reset alternate views
@@ -402,8 +450,8 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
   updateVisuals();
   if (state.view === "graph") {
     fitToScreen();
-  } else if (state.view === "tree" && typeof buildTreeView === "function") {
-    buildTreeView();
+  } else if (state.view === "tree" && typeof buildTreeScene === "function") {
+    buildTreeScene();
   } else if (state.view === "ego" && typeof renderEgoView === "function") {
     renderEgoView();
   } else if (state.view === "table" && typeof renderTableView === "function") {
@@ -442,7 +490,7 @@ var treeState = {
   branchEls: [],           // {from, to, el, isPrimary}
 };
 
-const PILLAR_META = [
+let PILLAR_META = [
   { key: "ROOT_0", tr: 0, title: "数·代数与分析之根", sub: "算术通性 → 方程 → 多项式 → 实数极限", color: "#0D5EA6", fill: "#EFF6FF" },
   { key: "ROOT_1", tr: 1, title: "数形合流与微积分之根", sub: "坐标化 → 函数 → 微商 → 定积分", color: "#D97706", fill: "#FFFBEB" },
   { key: "ROOT_2", tr: 2, title: "形·欧氏与空间几何之根", sub: "实验几何 → 逻辑公理 → 向量 → 空间解析", color: "#059669", fill: "#ECFDF5" },
