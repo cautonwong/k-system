@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>开关电容 kT/C、斩波稳定与 Fractional-N PLL 交互实验室 | K-System</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-2: #192340;
+    --border: #263459;
+    --text: #e6ecf8;
+    --muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #a78bfa;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --canvas-bg: #090e1c;
+    --grid: rgba(148, 163, 184, 0.16);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --border: #d7e0ee;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #7c3aed;
+    --good: #059669;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --canvas-bg: #ffffff;
+    --grid: rgba(15, 23, 42, 0.1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 1.18rem; letter-spacing: 0.2px; }
+  header .sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 24px 0;
+    max-width: 1360px;
+    margin: 0 auto;
+  }
+  .tab {
+    padding: 9px 16px;
+    border-radius: 10px 10px 0 0;
+    border: 1px solid var(--border);
+    border-bottom: none;
+    background: var(--panel-2);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+  .tab.active {
+    background: var(--panel);
+    color: var(--accent);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  main {
+    max-width: 1360px;
+    margin: 0 auto 32px;
+    padding: 0 24px;
+  }
+  .panel {
+    display: none;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 0 12px 12px 12px;
+    padding: 20px;
+  }
+  .panel.active { display: block; }
+  .grid {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .card h3 {
+    margin: 0 0 10px;
+    font-size: 0.95rem;
+    color: var(--accent);
+  }
+  .ctrl {
+    margin-bottom: 12px;
+  }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.83rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .ctrl label span.val {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .toggle-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .kpi .k { font-size: 0.76rem; color: var(--muted); }
+  .kpi .v { font-size: 1.05rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi .v.good { color: var(--good); }
+  .kpi .v.warn { color: var(--warn); }
+  .kpi .v.bad { color: var(--bad); }
+  .kpi .v.accent { color: var(--accent); }
+  .canvas-wrap {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--canvas-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .note {
+    margin-top: 12px;
+    font-size: 0.83rem;
+    color: var(--muted);
+    background: rgba(56, 189, 248, 0.06);
+    border-left: 3px solid var(--accent);
+    padding: 9px 12px;
+    border-radius: 0 8px 8px 0;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>开关电容 kT/C、斩波稳定与 Fractional-N PLL 交互实验室</h1>
+    <div class="sub">K-System · EE Circuits &amp; Analog Wave 7 (KP 126–132) · 零外部依赖 HTML5 Canvas 实时仿真</div>
+  </div>
+  <div style="display:flex;gap:8px;">
+    <button class="btn" id="themeBtn" onclick="toggleTheme()">切换亮/暗主题</button>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab(0)">1. 开关电容 kT/C 噪声与时钟馈通 (KP 126)</button>
+  <button class="tab" onclick="switchTab(1)">2. 斩波稳定与锁相 1/f 噪声抑制 (KP 129)</button>
+  <button class="tab" onclick="switchTab(2)">3. Fractional-N PLL 与 Gilbert Cell IIP3 (KP 128)</button>
+</div>
+
+<main>
+  <!-- ==================== TAB 1: SC kT/C & Clock Feedthrough ==================== -->
+  <section class="panel active" id="tab-0">
+    <div class="grid">
+      <div class="card">
+        <h3>采样保持器 (S/H) 物理参数</h3>
+        <div class="ctrl">
+          <label>采样电容 C<sub>S</sub> <span class="val" id="sc-cs-val">1.0 pF</span></label>
+          <input type="range" id="sc-cs" min="-1" max="2" step="0.05" value="0" oninput="drawSC()" />
+        </div>
+        <div class="ctrl">
+          <label>开关宽长比 W (L=0.18 μm) <span class="val" id="sc-w-val">10 μm</span></label>
+          <input type="range" id="sc-w" min="2" max="40" step="1" value="10" oninput="drawSC()" />
+        </div>
+        <div class="ctrl">
+          <label>输入电平 V<sub>in</sub> (V<sub>DD</sub>=1.8V) <span class="val" id="sc-vin-val">0.90 V</span></label>
+          <input type="range" id="sc-vin" min="0.2" max="1.3" step="0.05" value="0.90" oninput="drawSC()" />
+        </div>
+        <div class="ctrl">
+          <label>工作温度 T <span class="val" id="sc-temp-val">300 K</span></label>
+          <input type="range" id="sc-temp" min="250" max="400" step="5" value="300" oninput="drawSC()" />
+        </div>
+        <div class="ctrl">
+          <label>抑制拓扑模式</label>
+          <div class="toggle-row">
+            <button class="btn active" id="sc-mode-raw" onclick="setSCMode('raw')">单 NMOS 开关</button>
+            <button class="btn" id="sc-mode-dummy" onclick="setSCMode('dummy')">+ 半尺寸哑开关</button>
+            <button class="btn" id="sc-mode-bottom" onclick="setSCMode('bottom')">底板采样 (Bottom-Plate)</button>
+          </div>
+        </div>
+        <div class="note">
+          <b>物理洞察：</b>沟道电荷注入 ΔV<sub>inj</sub> 与输入电平 V<sub>in</sub> 相关（引发非线性失真）；时钟馈通 ΔV<sub>ft</sub> = −V<sub>DD</sub>·C<sub>ov</sub>/(C<sub>ov</sub>+C<sub>S</sub>) 产生直流台阶；而热噪声 v<sub>n,rms</sub> = √(kT/C<sub>S</sub>) 与开关导通电阻 R<sub>on</sub> 无关，构成 16-bit 精密采样的面积硬天花板。
+        </div>
+      </div>
+
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">kT/C 积分热噪声 (RMS)</div><div class="v accent" id="sc-ktc-out">—</div></div>
+          <div class="kpi"><div class="k">电荷注入 ΔV<sub>inj</sub></div><div class="v warn" id="sc-inj-out">—</div></div>
+          <div class="kpi"><div class="k">时钟馈通 ΔV<sub>ft</sub></div><div class="v bad" id="sc-ft-out">—</div></div>
+          <div class="kpi"><div class="k">kT/C 限定最大 ENOB</div><div class="v good" id="sc-enob-out">—</div></div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="canvas-sc-wave" width="900" height="285"></canvas>
+          <canvas id="canvas-sc-noise" width="900" height="235"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: Chopper & Lock-in 1/f Rejection ==================== -->
+  <section class="panel" id="tab-1">
+    <div class="grid">
+      <div class="card">
+        <h3>斩波稳定与锁相解调参数</h3>
+        <div class="ctrl">
+          <label>运放 1/f 拐点频率 f<sub>c</sub> <span class="val" id="ch-fc-val">10 kHz</span></label>
+          <input type="range" id="ch-fc" min="1" max="50" step="1" value="10" oninput="drawChopper()" />
+        </div>
+        <div class="ctrl">
+          <label>斩波频率 f<sub>chop</sub> <span class="val" id="ch-fchop-val">25 kHz</span></label>
+          <input type="range" id="ch-fchop" min="2" max="80" step="1" value="25" oninput="drawChopper()" />
+        </div>
+        <div class="ctrl">
+          <label>白噪声底 e<sub>n,w</sub> <span class="val" id="ch-enw-val">12 nV/√Hz</span></label>
+          <input type="range" id="ch-enw" min="3" max="40" step="1" value="12" oninput="drawChopper()" />
+        </div>
+        <div class="ctrl">
+          <label>锁相 LPF 截止带宽 f<sub>LPF</sub> <span class="val" id="ch-lpf-val">100 Hz</span></label>
+          <input type="range" id="ch-lpf" min="5" max="1000" step="5" value="100" oninput="drawChopper()" />
+        </div>
+        <div class="ctrl">
+          <label>工作模式切换</label>
+          <div class="toggle-row">
+            <button class="btn active" id="ch-on-btn" onclick="setChopperOn(true)">斩波/锁相开启</button>
+            <button class="btn" id="ch-off-btn" onclick="setChopperOn(false)">关闭 (常规直流放大)</button>
+          </div>
+        </div>
+        <div class="note">
+          <b>物理洞察：</b>有用信号经过 CH1 调制 → 放大 → CH2 解调回到基带；而运放内部 V<sub>os</sub> 与 1/f 闪烁噪声仅经过一次 CH2 解调，被搬移至 f<sub>chop</sub> 及其奇次谐波处，由后端低通/陷波滤波器彻底剥离，且无自稳零的白噪声混叠代价。
+        </div>
+      </div>
+
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">基带积分噪声 (0.1–f<sub>LPF</sub>)</div><div class="v accent" id="ch-rms-out">—</div></div>
+          <div class="kpi"><div class="k">1/f 噪声抑制比</div><div class="v good" id="ch-rej-out">—</div></div>
+          <div class="kpi"><div class="k">残余等效失调 V<sub>os,eff</sub></div><div class="v warn" id="ch-vos-out">—</div></div>
+          <div class="kpi"><div class="k">微弱信号恢复 SNR</div><div class="v good" id="ch-snr-out">—</div></div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="canvas-ch-psd" width="900" height="275"></canvas>
+          <canvas id="canvas-ch-time" width="900" height="245"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: Fractional-N PLL & Gilbert Cell IIP3 ==================== -->
+  <section class="panel" id="tab-2">
+    <div class="grid">
+      <div class="card">
+        <h3>Gilbert Cell &amp; Fractional-N PLL 参数</h3>
+        <div class="ctrl">
+          <label>双音输入功率 P<sub>in</sub> <span class="val" id="rf-pin-val">-20 dBm</span></label>
+          <input type="range" id="rf-pin" min="-45" max="0" step="1" value="-20" oninput="drawRF()" />
+        </div>
+        <div class="ctrl">
+          <label>Gilbert Cell IIP3 <span class="val" id="rf-iip3-val">+6 dBm</span></label>
+          <input type="range" id="rf-iip3" min="-10" max="20" step="1" value="6" oninput="drawRF()" />
+        </div>
+        <div class="ctrl">
+          <label>转换增益 G<sub>c</sub> <span class="val" id="rf-gc-val">+10 dB</span></label>
+          <input type="range" id="rf-gc" min="0" max="20" step="1" value="10" oninput="drawRF()" />
+        </div>
+        <div class="ctrl">
+          <label>MASH Δ-Σ 阶数 L <span class="val" id="rf-order-val">3 阶 (MASH 1-1-1)</span></label>
+          <input type="range" id="rf-order" min="1" max="3" step="1" value="3" oninput="drawRF()" />
+        </div>
+        <div class="ctrl">
+          <label>PLL 环路带宽 f<sub>BW</sub> (f<sub>REF</sub>=40MHz) <span class="val" id="rf-bw-val">200 kHz</span></label>
+          <input type="range" id="rf-bw" min="30" max="1000" step="10" value="200" oninput="drawRF()" />
+        </div>
+        <div class="note">
+          <b>物理洞察：</b>双音测试中基波斜率 1 dB/dB、三阶交调 IM3 (2f<sub>1</sub>−f<sub>2</sub>) 斜率 3 dB/dB，满足 IIP3 = P<sub>in</sub> + ΔIM3/2 与 P<sub>1dB</sub> ≈ IIP3 − 9.6 dB；Fractional-N PLL 利用 L 阶 MASH 将小数分频量化噪声推向高频，再由闭环低通特性彻底滤除。
+        </div>
+      </div>
+
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">IM3 抑制比 (ΔIM3)</div><div class="v accent" id="rf-im3-out">—</div></div>
+          <div class="kpi"><div class="k">估算 P<sub>1dB</sub> / OIP3</div><div class="v warn" id="rf-p1db-out">—</div></div>
+          <div class="kpi"><div class="k">无杂散动态范围 SFDR</div><div class="v good" id="rf-sfdr-out">—</div></div>
+          <div class="kpi"><div class="k">1 MHz 频偏 Δ-Σ 相噪</div><div class="v accent" id="rf-pn-out">—</div></div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="canvas-rf-iip3" width="900" height="270"></canvas>
+          <canvas id="canvas-rf-pll" width="900" height="250"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const K_B = 1.380649e-23;
+let scMode = 'raw';
+let chopperOn = true;
+
+function getCSS(varName) {
+  return getComputedStyle(document.body).getPropertyValue(varName).trim();
+}
+
+function toggleTheme() {
+  document.body.classList.toggle('light');
+  drawAll();
+}
+
+function switchTab(idx) {
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  document.querySelectorAll('.panel').forEach((p, i) => p.classList.toggle('active', i === idx));
+  drawAll();
+}
+
+function setSCMode(m) {
+  scMode = m;
+  ['raw', 'dummy', 'bottom'].forEach(k => {
+    document.getElementById('sc-mode-' + k).classList.toggle('active', k === m);
+  });
+  drawSC();
+}
+
+function setChopperOn(flag) {
+  chopperOn = flag;
+  document.getElementById('ch-on-btn').classList.toggle('active', flag);
+  document.getElementById('ch-off-btn').classList.toggle('active', !flag);
+  drawChopper();
+}
+
+function clearCanvas(ctx, w, h) {
+  ctx.fillStyle = getCSS('--canvas-bg');
+  ctx.fillRect(0, 0, w, h);
+}
+
+function drawGrid(ctx, x0, y0, pw, ph, nx, ny) {
+  ctx.strokeStyle = getCSS('--grid');
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= nx; i++) {
+    const x = x0 + (pw * i) / nx;
+    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + ph); ctx.stroke();
+  }
+  for (let j = 0; j <= ny; j++) {
+    const y = y0 + (ph * j) / ny;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + pw, y); ctx.stroke();
+  }
+}
+
+/* ===================== TAB 1: Switched-Capacitor ===================== */
+function drawSC() {
+  const csLog = parseFloat(document.getElementById('sc-cs').value);
+  const cs_pF = Math.pow(10, csLog); // 0.1 pF to 100 pF
+  const cs = cs_pF * 1e-12;
+  const W_um = parseFloat(document.getElementById('sc-w').value);
+  const Vin = parseFloat(document.getElementById('sc-vin').value);
+  const T = parseFloat(document.getElementById('sc-temp').value);
+
+  document.getElementById('sc-cs-val').textContent = cs_pF.toFixed(2) + ' pF';
+  document.getElementById('sc-w-val').textContent = W_um.toFixed(0) + ' μm';
+  document.getElementById('sc-vin-val').textContent = Vin.toFixed(2) + ' V';
+  document.getElementById('sc-temp-val').textContent = T.toFixed(0) + ' K';
+
+  const VDD = 1.8, VTH = 0.45, L_um = 0.18, Cox_fF = 8.5, Cgd0_fF = 0.30;
+  const Qch_fC = W_um * L_um * Cox_fF * Math.max(0.05, VDD - Vin - VTH);
+  const Cov_fF = W_um * Cgd0_fF;
+
+  let injFactor = 0.5;
+  let ftFactor = 1.0;
+  if (scMode === 'dummy') { injFactor = 0.10; ftFactor = 0.15; }
+  if (scMode === 'bottom') { injFactor = 0.02; ftFactor = 0.04; }
+
+  const dV_inj_mV = -(injFactor * Qch_fC * 1e-15 / cs) * 1e3;
+  const dV_ft_mV = -(ftFactor * VDD * (Cov_fF * 1e-15) / (Cov_fF * 1e-15 + cs)) * 1e3;
+  const dV_tot_mV = dV_inj_mV + dV_ft_mV;
+
+  const v_ktc_uV = Math.sqrt((K_B * T) / cs) * 1e6;
+  const v_sig_rms_uV = (VDD * 0.5 / Math.SQRT2) * 1e6; // 1.8Vpp rail-to-rail sine
+  const snr_ktc = 20 * Math.log10(v_sig_rms_uV / v_ktc_uV);
+  const enob_ktc = (snr_ktc - 1.76) / 6.02;
+
+  document.getElementById('sc-ktc-out').textContent = v_ktc_uV.toFixed(1) + ' μVrms';
+  document.getElementById('sc-inj-out').textContent = dV_inj_mV.toFixed(2) + ' mV';
+  document.getElementById('sc-ft-out').textContent = dV_ft_mV.toFixed(2) + ' mV';
+  document.getElementById('sc-enob-out').textContent = enob_ktc.toFixed(2) + ' bit';
+
+  // Canvas 1: S/H Transient Waveform
+  const c1 = document.getElementById('canvas-sc-wave');
+  const ctx1 = c1.getContext('2d');
+  const w1 = c1.width, h1 = c1.height;
+  clearCanvas(ctx1, w1, h1);
+  const x0 = 64, y0 = 36, pw = w1 - 92, ph = h1 - 76;
+  drawGrid(ctx1, x0, y0, pw, ph, 10, 5);
+
+  ctx1.fillStyle = getCSS('--text');
+  ctx1.font = 'bold 13px sans-serif';
+  ctx1.fillText('采样保持器 (S/H) 关断瞬间瞬态误差波形（含电荷注入 + 时钟馈通台阶）', x0, 22);
+
+  // Clock Φ1 trace at top band
+  ctx1.strokeStyle = getCSS('--accent-2');
+  ctx1.lineWidth = 2;
+  ctx1.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const t = i / 300;
+    const x = x0 + t * pw;
+    const clk = t < 0.35 ? 1 : (t < 0.38 ? 1 - (t - 0.35) / 0.03 : 0);
+    const y = y0 + 14 + (1 - clk) * 28;
+    if (i === 0) ctx1.moveTo(x, y); else ctx1.lineTo(x, y);
+  }
+  ctx1.stroke();
+  ctx1.fillStyle = getCSS('--accent-2');
+  ctx1.font = '12px sans-serif';
+  ctx1.fillText('采样时钟 Φ1 (1.8V → 0V)', x0 + 8, y0 + 12);
+
+  // Ideal Vin reference line
+  const yIdeal = y0 + ph * 0.42;
+  ctx1.strokeStyle = getCSS('--good');
+  ctx1.setLineDash([6, 4]);
+  ctx1.lineWidth = 1.6;
+  ctx1.beginPath(); ctx1.moveTo(x0, yIdeal); ctx1.lineTo(x0 + pw, yIdeal); ctx1.stroke();
+  ctx1.setLineDash([]);
+  ctx1.fillStyle = getCSS('--good');
+  ctx1.fillText(`理想采样值 V_in = ${Vin.toFixed(2)} V`, x0 + pw - 175, yIdeal - 7);
+
+  // Actual V_hold curve (scale: 1 mV -> 4 px, clipped neatly)
+  const pxPerMv = 4.2;
+  const maxDropPx = ph * 0.52;
+  const dropPx = Math.min(maxDropPx, Math.abs(dV_tot_mV) * pxPerMv);
+  ctx1.strokeStyle = getCSS('--accent');
+  ctx1.lineWidth = 2.6;
+  ctx1.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const t = i / 300;
+    const x = x0 + t * pw;
+    let y = yIdeal;
+    if (t >= 0.35) {
+      const dt = (t - 0.35) / 0.03;
+      const frac = dt < 1 ? dt : 1;
+      const ring = dt >= 1 ? Math.exp(-(dt - 1) * 1.4) * Math.sin((dt - 1) * 6.5) * dropPx * 0.14 : 0;
+      const noise = (Math.sin(i * 19.7) * 0.5 + Math.cos(i * 43.1) * 0.5) * Math.min(8, v_ktc_uV * 0.035);
+      y = yIdeal + frac * dropPx + ring + noise;
+    }
+    if (i === 0) ctx1.moveTo(x, y); else ctx1.lineTo(x, y);
+  }
+  ctx1.stroke();
+
+  // Annotation arrow for pedestal error
+  const xAnn = x0 + pw * 0.72;
+  ctx1.strokeStyle = getCSS('--bad');
+  ctx1.lineWidth = 1.8;
+  ctx1.beginPath(); ctx1.moveTo(xAnn, yIdeal); ctx1.lineTo(xAnn, yIdeal + dropPx); ctx1.stroke();
+  ctx1.fillStyle = getCSS('--bad');
+  ctx1.font = 'bold 12px sans-serif';
+  ctx1.fillText(`总台阶误差 ΔV = ${dV_tot_mV.toFixed(2)} mV`, xAnn + 10, yIdeal + Math.max(16, dropPx * 0.55));
+
+  ctx1.fillStyle = getCSS('--muted');
+  ctx1.font = '12px sans-serif';
+  ctx1.fillText('跟踪阶段 (Track)', x0 + pw * 0.08, y0 + ph + 22);
+  ctx1.fillText('保持阶段 (Hold: 误差冻结于 C_S)', x0 + pw * 0.50, y0 + ph + 22);
+
+  // Canvas 2: kT/C Noise vs C_S log-log curve
+  const c2 = document.getElementById('canvas-sc-noise');
+  const ctx2 = c2.getContext('2d');
+  const w2 = c2.width, h2 = c2.height;
+  clearCanvas(ctx2, w2, h2);
+  const bx = 64, by = 32, bw = w2 - 92, bh = h2 - 68;
+  drawGrid(ctx2, bx, by, bw, bh, 6, 4);
+
+  ctx2.fillStyle = getCSS('--text');
+  ctx2.font = 'bold 13px sans-serif';
+  ctx2.fillText('kT/C 积分热噪声极限 √(kT/C_S) vs 采样电容 C_S (0.1 pF – 100 pF)', bx, 20);
+
+  // Plot curve
+  ctx2.strokeStyle = getCSS('--warn');
+  ctx2.lineWidth = 2.5;
+  ctx2.beginPath();
+  for (let i = 0; i <= 200; i++) {
+    const lg = -1 + (3 * i) / 200; // log10(C_pF) from -1 to 2
+    const cVal = Math.pow(10, lg) * 1e-12;
+    const vn = Math.sqrt((K_B * T) / cVal) * 1e6; // uV
+    const vnLog = Math.log10(vn); // ~0.8 to 2.5
+    const x = bx + ((lg + 1) / 3) * bw;
+    const y = by + bh - ((vnLog - 0.5) / 2.2) * bh;
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+
+  // Current operating point
+  const curX = bx + ((csLog + 1) / 3) * bw;
+  const curY = by + bh - ((Math.log10(v_ktc_uV) - 0.5) / 2.2) * bh;
+  ctx2.fillStyle = getCSS('--accent');
+  ctx2.beginPath(); ctx2.arc(curX, curY, 6, 0, Math.PI * 2); ctx2.fill();
+  ctx2.fillStyle = getCSS('--text');
+  ctx2.font = 'bold 12px sans-serif';
+  ctx2.fillText(`当前: (${cs_pF.toFixed(2)} pF, ${v_ktc_uV.toFixed(1)} μVrms)`, Math.min(bx + bw - 210, curX + 10), Math.max(by + 16, curY - 10));
+
+  // X-axis labels
+  ctx2.fillStyle = getCSS('--muted');
+  ctx2.font = '11px sans-serif';
+  ['0.1 pF', '1 pF', '10 pF', '100 pF'].forEach((lbl, idx) => {
+    ctx2.fillText(lbl, bx + (idx / 3) * bw - 14, by + bh + 18);
+  });
+  ctx2.fillText('300 μV', 10, by + 12);
+  ctx2.fillText('30 μV', 14, by + bh * 0.55);
+  ctx2.fillText('3 μV', 18, by + bh);
+}
+
+/* ===================== TAB 2: Chopper & Lock-in ===================== */
+function drawChopper() {
+  const fc_kHz = parseFloat(document.getElementById('ch-fc').value);
+  const fchop_kHz = parseFloat(document.getElementById('ch-fchop').value);
+  const enw = parseFloat(document.getElementById('ch-enw').value); // nV/rtHz
+  const fLPF = parseFloat(document.getElementById('ch-lpf').value); // Hz
+
+  document.getElementById('ch-fc-val').textContent = fc_kHz + ' kHz';
+  document.getElementById('ch-fchop-val').textContent = fchop_kHz + ' kHz';
+  document.getElementById('ch-enw-val').textContent = enw + ' nV/√Hz';
+  document.getElementById('ch-lpf-val').textContent = fLPF + ' Hz';
+
+  // Integrate noise from 0.1 Hz to fLPF
+  const fc_Hz = fc_kHz * 1e3;
+  const fchop_Hz = fchop_kHz * 1e3;
+  const whiteVar = enw * enw * fLPF * (Math.PI / 2); // nV^2
+  const flickerVarRaw = enw * enw * fc_Hz * Math.log(fLPF / 0.1); // nV^2
+  // With chopping, 1/f noise at fchop is white*(1 + fc/fchop)
+  const flickerRatio = Math.max(0.01, fc_Hz / fchop_Hz);
+  const choppedVar = enw * enw * (1 + 0.12 * flickerRatio) * fLPF * (Math.PI / 2);
+
+  const rmsRaw_uV = Math.sqrt(whiteVar + flickerVarRaw) * 1e-3;
+  const rmsChop_uV = Math.sqrt(choppedVar) * 1e-3;
+  const rmsActive = chopperOn ? rmsChop_uV : rmsRaw_uV;
+  const rejDb = 20 * Math.log10(rmsRaw_uV / rmsChop_uV);
+  const vosEff = chopperOn ? (0.4 + 0.015 * fchop_kHz) : 850.0;
+  const sig_uV = 10.0; // 10 uV microvolt bio-signal
+  const snrDb = 20 * Math.log10(sig_uV / rmsActive);
+
+  document.getElementById('ch-rms-out').textContent = rmsActive.toFixed(3) + ' μVrms';
+  document.getElementById('ch-rej-out').textContent = chopperOn ? ('+' + rejDb.toFixed(1) + ' dB') : '0.0 dB (未启用)';
+  document.getElementById('ch-vos-out').textContent = vosEff.toFixed(1) + ' μV';
+  document.getElementById('ch-snr-out').textContent = snrDb.toFixed(1) + ' dB';
+
+  // Canvas 1: Frequency-domain PSD
+  const c1 = document.getElementById('canvas-ch-psd');
+  const ctx1 = c1.getContext('2d');
+  const w1 = c1.width, h1 = c1.height;
+  clearCanvas(ctx1, w1, h1);
+  const x0 = 64, y0 = 34, pw = w1 - 92, ph = h1 - 68;
+  drawGrid(ctx1, x0, y0, pw, ph, 10, 5);
+
+  ctx1.fillStyle = getCSS('--text');
+  ctx1.font = 'bold 13px sans-serif';
+  ctx1.fillText('噪声功率谱密度 (PSD, nV/√Hz) — 斩波上变频将 1/f 噪声与 V_os 推至 f_chop 处由 LPF 滤除', x0, 21);
+
+  const fMax = 100; // kHz linear axis 0..100 kHz
+  const mapX = f => x0 + (f / fMax) * pw;
+  const mapY = psd => {
+    const val = Math.log10(Math.max(1, psd)); // 0..3.5 (1 to 3000 nV/rtHz)
+    return y0 + ph - ((val - 0.3) / 3.0) * ph;
+  };
+
+  // LPF passband shading
+  const lpfW = Math.max(10, (Math.min(fMax, fLPF / 1000) / fMax) * pw);
+  ctx1.fillStyle = 'rgba(52, 211, 153, 0.18)';
+  ctx1.fillRect(x0, y0, lpfW, ph);
+  ctx1.fillStyle = getCSS('--good');
+  ctx1.font = '11px sans-serif';
+  ctx1.fillText('基带 LPF 通带', x0 + 4, y0 + 14);
+
+  // Raw 1/f + white noise curve (dashed muted)
+  ctx1.strokeStyle = getCSS('--bad');
+  ctx1.setLineDash([5, 4]);
+  ctx1.lineWidth = 2;
+  ctx1.beginPath();
+  for (let i = 1; i <= 300; i++) {
+    const f = (i / 300) * fMax;
+    const psd = enw * Math.sqrt(1 + fc_kHz / Math.max(0.08, f));
+    const x = mapX(f), y = mapY(psd);
+    if (i === 1) ctx1.moveTo(x, y); else ctx1.lineTo(x, y);
+  }
+  ctx1.stroke();
+  ctx1.setLineDash([]);
+
+  // Chopped noise curve (shifted to f_chop and 3*f_chop)
+  if (chopperOn) {
+    ctx1.strokeStyle = getCSS('--accent');
+    ctx1.lineWidth = 2.6;
+    ctx1.beginPath();
+    for (let i = 1; i <= 350; i++) {
+      const f = (i / 350) * fMax;
+      const df1 = Math.max(0.35, Math.abs(f - fchop_kHz));
+      const df3 = Math.max(0.5, Math.abs(f - 3 * fchop_kHz));
+      const peak1 = (enw * Math.sqrt(fc_kHz / df1)) * 0.85;
+      const peak3 = (3 * fchop_kHz < fMax + 15) ? (enw * Math.sqrt(fc_kHz / df3)) * 0.28 : 0;
+      const psd = Math.hypot(enw, peak1, peak3);
+      const x = mapX(f), y = mapY(psd);
+      if (i === 1) ctx1.moveTo(x, y); else ctx1.lineTo(x, y);
+    }
+    ctx1.stroke();
+
+    // f_chop marker
+    const xc = mapX(fchop_kHz);
+    ctx1.fillStyle = getCSS('--warn');
+    ctx1.font = 'bold 12px sans-serif';
+    ctx1.fillText(`上变频 1/f + V_os @ f_chop = ${fchop_kHz} kHz`, Math.min(x0 + pw - 230, xc + 8), y0 + 28);
+  }
+
+  // Labels
+  ctx1.fillStyle = getCSS('--bad');
+  ctx1.font = '11px sans-serif';
+  ctx1.fillText('虚线: 原始运放 1/f + 白噪声', x0 + pw - 185, y0 + ph - 10);
+  ctx1.fillStyle = getCSS('--muted');
+  for (let f = 0; f <= 100; f += 20) {
+    ctx1.fillText(f + ' kHz', mapX(f) - 14, y0 + ph + 18);
+  }
+
+  // Canvas 2: Time-domain Lock-in / Chopper microvolt signal recovery
+  const c2 = document.getElementById('canvas-ch-time');
+  const ctx2 = c2.getContext('2d');
+  const w2 = c2.width, h2 = c2.height;
+  clearCanvas(ctx2, w2, h2);
+  const tx = 64, ty = 32, tw = w2 - 92, th = h2 - 64;
+  drawGrid(ctx2, tx, ty, tw, th, 8, 4);
+
+  ctx2.fillStyle = getCSS('--text');
+  ctx2.font = 'bold 13px sans-serif';
+  ctx2.fillText('时域微弱生物电/光电信号 (10 μV 正弦) 恢复对比：原始强 1/f 漂移 vs 斩波/锁相输出', tx, 20);
+
+  const midY = ty + th * 0.5;
+  // Raw noisy/drifting trace
+  ctx2.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+  ctx2.lineWidth = 1.4;
+  ctx2.beginPath();
+  for (let i = 0; i <= 320; i++) {
+    const t = i / 320;
+    const x = tx + t * tw;
+    const sig = Math.sin(t * Math.PI * 6) * 26;
+    const drift = Math.sin(t * 2.4 + 0.6) * 32 + Math.cos(t * 5.1) * 14 + (t - 0.5) * 38;
+    const hfNoise = (Math.sin(i * 13.3) + Math.cos(i * 29.7)) * Math.min(18, rmsRaw_uV * 5);
+    const y = Math.max(ty + 6, Math.min(ty + th - 6, midY - sig - drift - hfNoise));
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+
+  // Recovered signal
+  ctx2.strokeStyle = chopperOn ? getCSS('--good') : getCSS('--warn');
+  ctx2.lineWidth = 2.6;
+  ctx2.beginPath();
+  for (let i = 0; i <= 320; i++) {
+    const t = i / 320;
+    const x = tx + t * tw;
+    const sig = Math.sin(t * Math.PI * 6) * 36;
+    const resNoise = chopperOn
+      ? (Math.sin(i * 17.1) * Math.min(8, rmsChop_uV * 8))
+      : (Math.sin(t * 2.4 + 0.6) * 28 + Math.sin(i * 17.1) * Math.min(14, rmsRaw_uV * 4));
+    const y = Math.max(ty + 6, Math.min(ty + th - 6, midY - sig - resNoise));
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+
+  ctx2.fillStyle = getCSS('--good');
+  ctx2.font = '12px sans-serif';
+  ctx2.fillText(chopperOn ? '实线: 斩波/锁相输出（零漂移清晰还原 10 μV 信号）' : '实线: 未开启斩波（被 1/f 漂移与失调严重淹没）', tx + 10, ty + 18);
+}
+
+/* ===================== TAB 3: Fractional-N PLL & Gilbert Cell IIP3 ===================== */
+function drawRF() {
+  const Pin = parseFloat(document.getElementById('rf-pin').value);
+  const IIP3 = parseFloat(document.getElementById('rf-iip3').value);
+  const Gc = parseFloat(document.getElementById('rf-gc').value);
+  const order = parseInt(document.getElementById('rf-order').value, 10);
+  const fBW_kHz = parseFloat(document.getElementById('rf-bw').value);
+
+  document.getElementById('rf-pin-val').textContent = Pin + ' dBm';
+  document.getElementById('rf-iip3-val').textContent = (IIP3 >= 0 ? '+' : '') + IIP3 + ' dBm';
+  document.getElementById('rf-gc-val').textContent = '+' + Gc + ' dB';
+  document.getElementById('rf-order-val').textContent = order + ' 阶 (MASH ' + Array(order).fill('1').join('-') + ')';
+  document.getElementById('rf-bw-val').textContent = fBW_kHz + ' kHz';
+
+  const OIP3 = IIP3 + Gc;
+  const P1dB = IIP3 - 9.6;
+  const Pout_fund = Pin + Gc;
+  const dIM3 = Math.max(0, 2 * (IIP3 - Pin));
+  const Pout_im3 = Pout_fund - dIM3;
+  const Nfloor = -108; // dBm in 1 MHz BW
+  const SFDR = (2 / 3) * (IIP3 - Nfloor);
+
+  // Fractional-N MASH quantization phase noise at 1 MHz offset
+  const fRef = 40e6;
+  const fOff = 1e6;
+  const sPhiRaw = (Math.pow(2 * Math.PI, 2) / (12 * fRef)) * Math.pow(2 * Math.sin(Math.PI * fOff / fRef), 2 * (order - 1));
+  const lpfAtten = 1 / Math.pow(1 + Math.pow(fOff / (fBW_kHz * 1e3), 2), order + 1); // (order+1) pole LPF
+  const pnAt1M_dBc = 10 * Math.log10(sPhiRaw * lpfAtten);
+
+  document.getElementById('rf-im3-out').textContent = dIM3.toFixed(1) + ' dBc';
+  document.getElementById('rf-p1db-out').textContent = `${P1dB.toFixed(1)} / +${OIP3.toFixed(0)} dBm`;
+  document.getElementById('rf-sfdr-out').textContent = SFDR.toFixed(1) + ' dB';
+  document.getElementById('rf-pn-out').textContent = pnAt1M_dBc.toFixed(1) + ' dBc/Hz';
+
+  // Canvas 1: Two-Tone Spectrum + IIP3 Intercept Diagram side-by-side
+  const c1 = document.getElementById('canvas-rf-iip3');
+  const ctx1 = c1.getContext('2d');
+  const w1 = c1.width, h1 = c1.height;
+  clearCanvas(ctx1, w1, h1);
+
+  // Left half: IIP3 Extrapolation (Pout vs Pin)
+  const lx = 58, ly = 34, lw = 370, lh = h1 - 68;
+  drawGrid(ctx1, lx, ly, lw, lh, 5, 5);
+  ctx1.fillStyle = getCSS('--text');
+  ctx1.font = 'bold 12px sans-serif';
+  ctx1.fillText('Gilbert Cell 线性度：基波 (1:1) vs IM3 (3:1) 截点图', lx, 21);
+
+  const mapPinX = p => lx + ((p + 50) / 80) * lw; // -50 to +30 dBm
+  const mapPoutY = p => ly + lh - ((p + 120) / 160) * lh; // -120 to +40 dBm
+
+  // Fundamental line
+  ctx1.strokeStyle = getCSS('--accent');
+  ctx1.lineWidth = 2.4;
+  ctx1.beginPath();
+  ctx1.moveTo(mapPinX(-50), mapPoutY(-50 + Gc));
+  ctx1.lineTo(mapPinX(25), mapPoutY(25 + Gc));
+  ctx1.stroke();
+
+  // IM3 line: P_im3 = 3*Pin + Gc - 2*IIP3
+  ctx1.strokeStyle = getCSS('--bad');
+  ctx1.lineWidth = 2.4;
+  ctx1.beginPath();
+  for (let p = -50; p <= 25; p += 1) {
+    const pim3 = 3 * p + Gc - 2 * IIP3;
+    if (pim3 < -120 || pim3 > 40) continue;
+    const x = mapPinX(p), y = mapPoutY(pim3);
+    if (p === -50 || (3 * (p - 1) + Gc - 2 * IIP3) < -120) ctx1.moveTo(x, y);
+    else ctx1.lineTo(x, y);
+  }
+  ctx1.stroke();
+
+  // IIP3 Intercept Dot
+  const ix = mapPinX(IIP3), iy = mapPoutY(OIP3);
+  ctx1.fillStyle = getCSS('--warn');
+  ctx1.beginPath(); ctx1.arc(ix, iy, 5.5, 0, Math.PI * 2); ctx1.fill();
+  ctx1.fillText(`IIP3=${IIP3} dBm`, Math.min(lx + lw - 90, ix + 8), Math.max(ly + 14, iy - 6));
+
+  // Current Pin vertical marker
+  const px = mapPinX(Pin);
+  ctx1.strokeStyle = getCSS('--good');
+  ctx1.setLineDash([4, 3]);
+  ctx1.beginPath(); ctx1.moveTo(px, ly); ctx1.lineTo(px, ly + lh); ctx1.stroke();
+  ctx1.setLineDash([]);
+
+  ctx1.fillStyle = getCSS('--muted');
+  ctx1.font = '11px sans-serif';
+  ctx1.fillText('-50', lx - 10, ly + lh + 16);
+  ctx1.fillText('-10', mapPinX(-10) - 10, ly + lh + 16);
+  ctx1.fillText('+30 dBm', lx + lw - 34, ly + lh + 16);
+
+  // Right half: Output Two-Tone Spectrum
+  const rx = 490, ry = 34, rw = 380, rh = h1 - 68;
+  drawGrid(ctx1, rx, ry, rw, rh, 6, 5);
+  ctx1.fillStyle = getCSS('--text');
+  ctx1.font = 'bold 12px sans-serif';
+  ctx1.fillText('混频器输出双音频谱 (f1, f2 与三阶交调 IM3)', rx, 21);
+
+  const mapSpecY = dbm => ry + rh - ((Math.max(-120, Math.min(20, dbm)) + 120) / 140) * rh;
+  const tones = [
+    { label: '2f1-f2', pos: 0.22, val: Pout_im3, col: getCSS('--bad') },
+    { label: 'f1', pos: 0.42, val: Pout_fund, col: getCSS('--accent') },
+    { label: 'f2', pos: 0.58, val: Pout_fund, col: getCSS('--accent') },
+    { label: '2f2-f1', pos: 0.78, val: Pout_im3, col: getCSS('--bad') },
+  ];
+  tones.forEach(t => {
+    const x = rx + t.pos * rw;
+    const y = mapSpecY(t.val);
+    ctx1.strokeStyle = t.col;
+    ctx1.lineWidth = 5;
+    ctx1.beginPath(); ctx1.moveTo(x, ry + rh); ctx1.lineTo(x, y); ctx1.stroke();
+    ctx1.fillStyle = t.col;
+    ctx1.font = 'bold 11px sans-serif';
+    ctx1.fillText(t.label, x - 18, ry + rh + 16);
+    ctx1.fillText(t.val.toFixed(0) + 'dBm', x - 18, Math.max(ry + 12, y - 6));
+  });
+
+  // Noise floor line
+  const yn = mapSpecY(Nfloor + Gc);
+  ctx1.strokeStyle = getCSS('--muted');
+  ctx1.setLineDash([4, 4]);
+  ctx1.lineWidth = 1.4;
+  ctx1.beginPath(); ctx1.moveTo(rx, yn); ctx1.lineTo(rx + rw, yn); ctx1.stroke();
+  ctx1.setLineDash([]);
+  ctx1.fillStyle = getCSS('--muted');
+  ctx1.fillText('输出底噪', rx + 6, yn - 5);
+
+  // Canvas 2: Fractional-N PLL MASH Δ-Σ Phase Noise Shaping
+  const c2 = document.getElementById('canvas-rf-pll');
+  const ctx2 = c2.getContext('2d');
+  const w2 = c2.width, h2 = c2.height;
+  clearCanvas(ctx2, w2, h2);
+  const bx = 64, by = 32, bw = w2 - 92, bh = h2 - 66;
+  drawGrid(ctx2, bx, by, bw, bh, 6, 4);
+
+  ctx2.fillStyle = getCSS('--text');
+  ctx2.font = 'bold 13px sans-serif';
+  ctx2.fillText('Fractional-N PLL 相位噪声整形：原始 MASH Δ-Σ 噪声 (虚线) vs 闭环环路滤波后输出 (实线)', bx, 20);
+
+  // Log frequency axis: 10 kHz (4) to 20 MHz (7.3)
+  const fLogMin = 4.0, fLogMax = 7.3;
+  const mapFX = fLog => bx + ((fLog - fLogMin) / (fLogMax - fLogMin)) * bw;
+  const mapPNY = dbc => by + bh - ((Math.max(-170, Math.min(-70, dbc)) + 170) / 100) * bh;
+
+  // Unfiltered MASH noise
+  ctx2.strokeStyle = getCSS('--warn');
+  ctx2.setLineDash([5, 4]);
+  ctx2.lineWidth = 2;
+  ctx2.beginPath();
+  for (let i = 0; i <= 250; i++) {
+    const fLog = fLogMin + ((fLogMax - fLogMin) * i) / 250;
+    const f = Math.pow(10, fLog);
+    const sRaw = (Math.pow(2 * Math.PI, 2) / (12 * fRef)) * Math.pow(2 * Math.sin(Math.PI * Math.min(f, fRef * 0.49) / fRef), 2 * (order - 1));
+    const dbc = 10 * Math.log10(Math.max(1e-18, sRaw));
+    const x = mapFX(fLog), y = mapPNY(dbc);
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+  ctx2.setLineDash([]);
+
+  // Filtered PLL output phase noise
+  ctx2.strokeStyle = getCSS('--accent');
+  ctx2.lineWidth = 2.6;
+  ctx2.beginPath();
+  for (let i = 0; i <= 250; i++) {
+    const fLog = fLogMin + ((fLogMax - fLogMin) * i) / 250;
+    const f = Math.pow(10, fLog);
+    const sRaw = (Math.pow(2 * Math.PI, 2) / (12 * fRef)) * Math.pow(2 * Math.sin(Math.PI * Math.min(f, fRef * 0.49) / fRef), 2 * (order - 1));
+    const lpf = 1 / Math.pow(1 + Math.pow(f / (fBW_kHz * 1e3), 2), order + 1);
+    const vcoFloor = Math.pow(10, -11.5) * Math.pow(1e6 / f, 2) * (1 - 1 / (1 + Math.pow(f / (fBW_kHz * 1e3), 2)));
+    const total = sRaw * lpf + vcoFloor + 1e-16;
+    const dbc = 10 * Math.log10(total);
+    const x = mapFX(fLog), y = mapPNY(dbc);
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+
+  // f_BW vertical line
+  const xbw = mapFX(Math.log10(fBW_kHz * 1e3));
+  ctx2.strokeStyle = getCSS('--good');
+  ctx2.setLineDash([4, 3]);
+  ctx2.beginPath(); ctx2.moveTo(xbw, by); ctx2.lineTo(xbw, by + bh); ctx2.stroke();
+  ctx2.setLineDash([]);
+  ctx2.fillStyle = getCSS('--good');
+  ctx2.font = 'bold 11px sans-serif';
+  ctx2.fillText(`f_BW = ${fBW_kHz} kHz`, xbw + 6, by + 16);
+
+  ctx2.fillStyle = getCSS('--muted');
+  ctx2.font = '11px sans-serif';
+  [['10 kHz', 4], ['100 kHz', 5], ['1 MHz', 6], ['10 MHz', 7]].forEach(([lbl, lg]) => {
+    ctx2.fillText(lbl, mapFX(lg) - 16, by + bh + 18);
+  });
+  ctx2.fillText('-70', 22, by + 10);
+  ctx2.fillText('-120', 18, by + bh * 0.52);
+  ctx2.fillText('-170 dBc', 8, by + bh);
+}
+
+function drawAll() {
+  drawSC();
+  drawChopper();
+  drawRF();
+}
+
+window.addEventListener('load', drawAll);
+</script>
+</body>
+</html>

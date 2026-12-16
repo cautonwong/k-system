@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>晶体振荡器、StrongARM/TDC 与模拟存内计算 (CiM) 交互实验室 | K-System</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-2: #192340;
+    --border: #263459;
+    --text: #e6ecf8;
+    --muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #a78bfa;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --canvas-bg: #090e1c;
+    --grid: rgba(148, 163, 184, 0.16);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --border: #d7e0ee;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #7c3aed;
+    --good: #059669;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --canvas-bg: #ffffff;
+    --grid: rgba(15, 23, 42, 0.1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 1.16rem; letter-spacing: 0.2px; }
+  header .sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 24px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tab-btn.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  main {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 20px 24px 36px;
+  }
+  .panel-view { display: none; }
+  .panel-view.active { display: block; }
+  .grid {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .card h2 {
+    margin: 0 0 12px;
+    font-size: 0.98rem;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ctrl {
+    margin-bottom: 12px;
+  }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.83rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .ctrl label span.val {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .metric {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .metric .k { font-size: 0.75rem; color: var(--muted); }
+  .metric .v {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .good { color: var(--good); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--canvas-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .note {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--panel-2);
+    border-left: 3px solid var(--accent-2);
+    border-radius: 6px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .note b { color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>晶体振荡器、StrongARM/TDC 与模拟存内计算 (CiM) 交互实验室</h1>
+    <div class="sub">K-System EE Circuits &amp; Analog Wave 9 (KP 140–146) · 零外部依赖 HTML5 Canvas 实时仿真</div>
+  </div>
+  <div>
+    <button class="btn" id="themeToggle">切换浅色 / 深色主题</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab-btn active" data-tab="tab-xtal">1. Pierce 晶体振荡器裕度与相位噪声</button>
+  <button class="tab-btn" data-tab="tab-tdc">2. StrongARM 比较器回踢与游标卡尺 TDC</button>
+  <button class="tab-btn" data-tab="tab-cim">3. 模拟存内计算 (CiM) 交叉阵列与 IR-Drop 误差</button>
+</nav>
+
+<main>
+  <!-- TAB 1: Pierce Crystal Oscillator -->
+  <section id="tab-xtal" class="panel-view active">
+    <div class="grid">
+      <div class="card">
+        <h2>Pierce 振荡器参数 (KP 140)</h2>
+        <div class="ctrl">
+          <label>标称谐振频率 f₀ <span class="val" id="v-f0">26 MHz</span></label>
+          <input type="range" id="s-f0" min="8" max="64" step="1" value="26" />
+        </div>
+        <div class="ctrl">
+          <label>反相器跨导 g<sub>m</sub> <span class="val" id="v-gm">4.0 mS</span></label>
+          <input type="range" id="s-gm" min="0.5" max="25" step="0.5" value="4.0" />
+        </div>
+        <div class="ctrl">
+          <label>等效负载电容 C<sub>L</sub> (C₁=C₂=2C<sub>L</sub>) <span class="val" id="v-cl">10 pF</span></label>
+          <input type="range" id="s-cl" min="4" max="30" step="1" value="10" />
+        </div>
+        <div class="ctrl">
+          <label>动态等效串联电阻 R<sub>m</sub> <span class="val" id="v-rm">40 Ω</span></label>
+          <input type="range" id="s-rm" min="10" max="120" step="5" value="40" />
+        </div>
+        <div class="ctrl">
+          <label>封装静态电容 C₀ <span class="val" id="v-c0">2.0 pF</span></label>
+          <input type="range" id="s-c0" min="0.5" max="6.0" step="0.5" value="2.0" />
+        </div>
+        <div class="ctrl">
+          <label>晶体品质因数 Q (×10⁴) <span class="val" id="v-q">5.0 ×10⁴</span></label>
+          <input type="range" id="s-q" min="1" max="15" step="0.5" value="5.0" />
+        </div>
+        <div class="note">
+          <b>物理洞察：</b>小信号负阻 |R<sub>neg</sub>| 随 g<sub>m</sub> 先增后降（超过临界跨导 g<sub>m,crit</sub> 后 C₁/C₂ 被低阻短路），工程上要求起振裕度 M = |R<sub>neg</sub>|/R<sub>m</sub> ≥ 5，并借助超高 Q 在 Leeson 模型中压低 1/f² 与 1/f³ 近载波相噪。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="metrics">
+          <div class="metric"><div class="k">等效负阻 |R<sub>neg</sub>|</div><div class="v" id="m-rneg">--</div></div>
+          <div class="metric"><div class="k">起振裕度 M = |R<sub>neg</sub>|/R<sub>m</sub></div><div class="v" id="m-margin">--</div></div>
+          <div class="metric"><div class="k">牵引灵敏度 S</div><div class="v" id="m-pull">--</div></div>
+          <div class="metric"><div class="k">1 kHz 偏置相噪 L(1k)</div><div class="v" id="m-pn1k">--</div></div>
+        </div>
+        <canvas id="cv-xtal" width="880" height="440"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: StrongARM Comparator & Vernier TDC -->
+  <section id="tab-tdc" class="panel-view">
+    <div class="grid">
+      <div class="card">
+        <h2>StrongARM 与 Vernier TDC 参数 (KP 144)</h2>
+        <div class="ctrl">
+          <label>输入差分电压 ΔV<sub>in</sub> <span class="val" id="v-dvin">1.0 mV</span></label>
+          <input type="range" id="s-dvin" min="0.05" max="10" step="0.05" value="1.0" />
+        </div>
+        <div class="ctrl">
+          <label>再生时间常数 τ<sub>latch</sub> <span class="val" id="v-taul">12 ps</span></label>
+          <input type="range" id="s-taul" min="5" max="35" step="1" value="12" />
+        </div>
+        <div class="ctrl">
+          <label>栅漏寄生电容比 C<sub>gd</sub>/C<sub>DAC</sub> <span class="val" id="v-cgd">0.50 %</span></label>
+          <input type="range" id="s-cgd" min="0.1" max="2.5" step="0.05" value="0.5" />
+        </div>
+        <div class="ctrl">
+          <label>慢延迟链单元 τ₁ (Start) <span class="val" id="v-t1">24 ps</span></label>
+          <input type="range" id="s-t1" min="16" max="40" step="1" value="24" />
+        </div>
+        <div class="ctrl">
+          <label>快延迟链单元 τ₂ (Stop) <span class="val" id="v-t2">20 ps</span></label>
+          <input type="range" id="s-t2" min="12" max="36" step="1" value="20" />
+        </div>
+        <div class="ctrl">
+          <label>待测输入时间差 ΔT<sub>in</sub> <span class="val" id="v-tin">38 ps</span></label>
+          <input type="range" id="s-tin" min="4" max="90" step="2" value="38" />
+        </div>
+        <div class="note">
+          <b>物理洞察：</b>上半图展示 StrongARM 锁存器随 ΔV<sub>in</sub> 缩小时呈对数增长的建立时间 t<sub>regen</sub> = τ<sub>latch</sub>·ln(V<sub>sw</sub>/ΔV<sub>0</sub>) 及输入端回踢尖峰；下半图展示游标卡尺 TDC 中快链追赶慢链的逐级时间收缩过程（每级收缩 ΔT<sub>LSB</sub> = τ₁ − τ₂）。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="metrics">
+          <div class="metric"><div class="k">再生建立时间 t<sub>regen</sub></div><div class="v" id="m-treg">--</div></div>
+          <div class="metric"><div class="k">输入回踢尖峰 ΔV<sub>kb</sub></div><div class="v" id="m-vkb">--</div></div>
+          <div class="metric"><div class="k">Vernier 分辨率 ΔT<sub>LSB</sub></div><div class="v" id="m-tlsb">--</div></div>
+          <div class="metric"><div class="k">量化输出码字 D<sub>out</sub></div><div class="v" id="m-dout">--</div></div>
+        </div>
+        <canvas id="cv-tdc" width="880" height="440"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Analog CiM Crossbar MAC & IR-Drop -->
+  <section id="tab-cim" class="panel-view">
+    <div class="grid">
+      <div class="card">
+        <h2>模拟 CiM 交叉阵列参数 (KP 146)</h2>
+        <div class="ctrl">
+          <label>阵列尺寸 N × N <span class="val" id="v-n">64 × 64</span></label>
+          <input type="range" id="s-n" min="16" max="256" step="16" value="64" />
+        </div>
+        <div class="ctrl">
+          <label>单位节距导线电阻 R<sub>wire</sub> <span class="val" id="v-rw">2.0 Ω</span></label>
+          <input type="range" id="s-rw" min="0.2" max="8.0" step="0.2" value="2.0" />
+        </div>
+        <div class="ctrl">
+          <label>低阻态电阻 R<sub>on</sub> <span class="val" id="v-ron">50 kΩ</span></label>
+          <input type="range" id="s-ron" min="10" max="250" step="10" value="50" />
+        </div>
+        <div class="ctrl">
+          <label>器件电导随机涨落 σ<sub>G</sub>/G <span class="val" id="v-sg">5.0 %</span></label>
+          <input type="range" id="s-sg" min="0" max="15" step="0.5" value="5.0" />
+        </div>
+        <div class="ctrl">
+          <label>列末端读出 ADC 位数 <span class="val" id="v-adc">6 bit</span></label>
+          <input type="range" id="s-adc" min="3" max="10" step="1" value="6" />
+        </div>
+        <div class="note">
+          <b>物理洞察：</b>左侧热力图呈现交叉阵列中因字线/位线寄生线阻 R<sub>wire</sub> 导致的有效电压衰减分布（越远离左下驱动/读出端衰减越剧烈，按 O(N²) 累积）；右侧散点图对比 24 组随机向量点积的理想值与含 IR-Drop、电导涨落及 ADC 量化后的实测 MAC 输出。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="metrics">
+          <div class="metric"><div class="k">最远角有效电压比</div><div class="v" id="m-vatt">--</div></div>
+          <div class="metric"><div class="k">MAC 归一化均方根误差</div><div class="v" id="m-nrmse">--</div></div>
+          <div class="metric"><div class="k">综合模拟 SQNR</div><div class="v" id="m-sqnr">--</div></div>
+          <div class="metric"><div class="k">等效计算精度 ENOB</div><div class="v" id="m-enob">--</div></div>
+        </div>
+        <canvas id="cv-cim" width="880" height="440"></canvas>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  function getColors() {
+    const cs = getComputedStyle(document.body);
+    return {
+      bg: cs.getPropertyValue('--canvas-bg').trim(),
+      grid: cs.getPropertyValue('--grid').trim(),
+      text: cs.getPropertyValue('--text').trim(),
+      muted: cs.getPropertyValue('--muted').trim(),
+      accent: cs.getPropertyValue('--accent').trim(),
+      accent2: cs.getPropertyValue('--accent-2').trim(),
+      good: cs.getPropertyValue('--good').trim(),
+      warn: cs.getPropertyValue('--warn').trim(),
+      bad: cs.getPropertyValue('--bad').trim(),
+      border: cs.getPropertyValue('--border').trim(),
+    };
+  }
+
+  // Tabs & theme
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.panel-view').forEach((v) => v.classList.remove('active'));
+      btn.classList.add('active');
+      $(btn.dataset.tab).classList.add('active');
+      renderAll();
+    });
+  });
+
+  $('themeToggle').addEventListener('click', () => {
+    document.body.classList.toggle('light');
+    renderAll();
+  });
+
+  // =========================================================
+  // TAB 1: Pierce Crystal Oscillator Margin & Phase Noise
+  // =========================================================
+  function calcPierceRneg(gm_mS, f0_MHz, cl_pF, c0_pF) {
+    const gm = gm_mS * 1e-3;
+    const w = 2 * Math.PI * f0_MHz * 1e6;
+    const C1 = 2 * cl_pF * 1e-12;
+    const C2 = C1;
+    const C0 = c0_pF * 1e-12;
+    const Ctot = C1 * C2 + C0 * (C1 + C2);
+    // Exact linearized Pierce negative resistance with C0 shunting:
+    // |Rneg| = gm * C1 * C2 / ( (gm * C0)^2 + (w * Ctot)^2 )
+    const num = gm * C1 * C2;
+    const den = (gm * C0) * (gm * C0) + (w * Ctot) * (w * Ctot);
+    return num / den;
+  }
+
+  function renderXtal() {
+    const f0 = parseFloat($('s-f0').value);
+    const gm = parseFloat($('s-gm').value);
+    const cl = parseFloat($('s-cl').value);
+    const rm = parseFloat($('s-rm').value);
+    const c0 = parseFloat($('s-c0').value);
+    const q4 = parseFloat($('s-q').value);
+    const Q = q4 * 1e4;
+
+    $('v-f0').textContent = `${f0} MHz`;
+    $('v-gm').textContent = `${gm.toFixed(1)} mS`;
+    $('v-cl').textContent = `${cl} pF`;
+    $('v-rm').textContent = `${rm} Ω`;
+    $('v-c0').textContent = `${c0.toFixed(1)} pF`;
+    $('v-q').textContent = `${q4.toFixed(1)} ×10⁴`;
+
+    const rneg = calcPierceRneg(gm, f0, cl, c0);
+    const margin = rneg / rm;
+    // Typical motional capacitance Cm ~ 1/(w * Q * Rm)
+    const w0 = 2 * Math.PI * f0 * 1e6;
+    const Cm = 1 / (w0 * Q * rm); // Farads
+    const pull_ppm_pf = -(Cm / (2 * Math.pow((c0 + cl) * 1e-12, 2))) * 1e-12 * 1e6; // ppm/pF
+
+    // Leeson phase noise model: L(df) = 10log10( (F*kT/(2*Ps)) * (1 + (f0/(2*Q*df))^2) * (1 + fc/df) )
+    const FkT_2Ps = 1e-16; // -160 dBc/Hz thermal floor
+    const fc = 1500; // 1.5 kHz flicker corner
+    const f0Hz = f0 * 1e6;
+    function leeson(df) {
+      const term1 = 1 + Math.pow(f0Hz / (2 * Q * df), 2);
+      const term2 = 1 + fc / df;
+      return 10 * Math.log10(FkT_2Ps * term1 * term2);
+    }
+    const pn1k = leeson(1000);
+
+    $('m-rneg').textContent = `${rneg.toFixed(1)} Ω`;
+    const mEl = $('m-margin');
+    mEl.textContent = `${margin.toFixed(2)}×`;
+    mEl.className = 'v ' + (margin >= 5 ? 'good' : margin >= 2.5 ? 'warn' : 'bad');
+    $('m-pull').textContent = `${pull_ppm_pf.toFixed(1)} ppm/pF`;
+    $('m-pn1k').textContent = `${pn1k.toFixed(1)} dBc/Hz`;
+
+    const cv = $('cv-xtal');
+    const ctx = cv.getContext('2d');
+    const C = getColors();
+    const W = cv.width, H = cv.height;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Left plot: |Rneg| vs gm (0..30 mS)
+    const L1 = { x: 64, y: 42, w: 360, h: 340 };
+    // Right plot: Leeson Phase Noise L(df) vs log10(df) (10 Hz .. 1 MHz)
+    const L2 = { x: 494, y: 42, w: 360, h: 340 };
+
+    // Helper for grid
+    function drawBox(box, title) {
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+      ctx.fillStyle = C.text;
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(title, box.x, box.y - 12);
+    }
+
+    drawBox(L1, '负阻 |Rneg| 随跨导 gm 变化与起振阈值');
+    let maxR = rm * 6;
+    const pts = [];
+    for (let g = 0.2; g <= 30; g += 0.3) {
+      const r = calcPierceRneg(g, f0, cl, c0);
+      if (r > maxR) maxR = r;
+      pts.push([g, r]);
+    }
+    maxR = Math.ceil(maxR / 100) * 100;
+
+    // Grid lines L1
+    ctx.strokeStyle = C.grid;
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = C.muted;
+    for (let i = 0; i <= 5; i++) {
+      const gy = L1.y + L1.h - (i / 5) * L1.h;
+      ctx.beginPath(); ctx.moveTo(L1.x, gy); ctx.lineTo(L1.x + L1.w, gy); ctx.stroke();
+      ctx.fillText(`${Math.round((i / 5) * maxR)} Ω`, L1.x - 48, gy + 4);
+    }
+    for (let g = 0; g <= 30; g += 5) {
+      const gx = L1.x + (g / 30) * L1.w;
+      ctx.beginPath(); ctx.moveTo(gx, L1.y); ctx.lineTo(gx, L1.y + L1.h); ctx.stroke();
+      ctx.fillText(`${g}mS`, gx - 12, L1.y + L1.h + 18);
+    }
+
+    // Rm & 5*Rm lines
+    function yL1(val) { return L1.y + L1.h - Math.min(val / maxR, 1) * L1.h; }
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = C.bad;
+    ctx.beginPath(); ctx.moveTo(L1.x, yL1(rm)); ctx.lineTo(L1.x + L1.w, yL1(rm)); ctx.stroke();
+    ctx.fillStyle = C.bad;
+    ctx.fillText(`Rm = ${rm}Ω (起振底线)`, L1.x + 8, yL1(rm) - 5);
+
+    ctx.strokeStyle = C.good;
+    ctx.beginPath(); ctx.moveTo(L1.x, yL1(rm * 5)); ctx.lineTo(L1.x + L1.w, yL1(rm * 5)); ctx.stroke();
+    ctx.fillStyle = C.good;
+    ctx.fillText(`5×Rm = ${rm * 5}Ω (安全裕度)`, L1.x + 8, yL1(rm * 5) - 5);
+    ctx.setLineDash([]);
+
+    // Curve L1
+    ctx.strokeStyle = C.accent;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    pts.forEach(([g, r], idx) => {
+      const px = L1.x + (g / 30) * L1.w;
+      const py = yL1(r);
+      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+
+    // Operating point
+    const opX = L1.x + (gm / 30) * L1.w;
+    const opY = yL1(rneg);
+    ctx.fillStyle = margin >= 5 ? C.good : margin >= 2.5 ? C.warn : C.bad;
+    ctx.beginPath(); ctx.arc(opX, opY, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.text;
+    ctx.fillText(`当前点 (${gm.toFixed(1)}mS, ${rneg.toFixed(0)}Ω)`, Math.min(opX + 8, L1.x + L1.w - 135), Math.max(opY - 8, L1.y + 18));
+
+    // Right plot: Leeson Phase Noise
+    drawBox(L2, 'Leeson 单边带相位噪声 L(Δf) [dBc/Hz]');
+    const yMin = -170, yMax = -50;
+    function yL2(db) { return L2.y + L2.h - ((Math.max(yMin, Math.min(yMax, db)) - yMin) / (yMax - yMin)) * L2.h; }
+    ctx.strokeStyle = C.grid;
+    ctx.lineWidth = 1;
+    ctx.fillStyle = C.muted;
+    for (let db = -170; db <= -50; db += 20) {
+      const gy = yL2(db);
+      ctx.beginPath(); ctx.moveTo(L2.x, gy); ctx.lineTo(L2.x + L2.w, gy); ctx.stroke();
+      ctx.fillText(`${db}`, L2.x - 36, gy + 4);
+    }
+    const decades = [1, 2, 3, 4, 5, 6];
+    const decLabels = ['10Hz', '100Hz', '1kHz', '10kHz', '100kHz', '1MHz'];
+    decades.forEach((d, idx) => {
+      const gx = L2.x + ((d - 1) / 5) * L2.w;
+      ctx.beginPath(); ctx.moveTo(gx, L2.y); ctx.lineTo(gx, L2.y + L2.h); ctx.stroke();
+      ctx.fillText(decLabels[idx], gx - 14, L2.y + L2.h + 18);
+    });
+
+    ctx.strokeStyle = C.accent2;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let i = 0; i <= 150; i++) {
+      const logf = 1 + (i / 150) * 5;
+      const df = Math.pow(10, logf);
+      const px = L2.x + (i / 150) * L2.w;
+      const py = yL2(leeson(df));
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Mark 1 kHz point
+    const p1x = L2.x + ((3 - 1) / 5) * L2.w;
+    const p1y = yL2(pn1k);
+    ctx.fillStyle = C.warn;
+    ctx.beginPath(); ctx.arc(p1x, p1y, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.text;
+    ctx.fillText(`1kHz: ${pn1k.toFixed(1)} dBc/Hz`, p1x + 8, p1y - 8);
+    ctx.fillStyle = C.muted;
+    ctx.fillText('1/f³ 闪烁区', L2.x + 14, L2.y + 34);
+    ctx.fillText('白相噪基底 (-160 dBc/Hz)', L2.x + L2.w - 150, yL2(-160) - 8);
+  }
+
+  // =========================================================
+  // TAB 2: StrongARM Comparator Kickback & Vernier TDC
+  // =========================================================
+  function renderTdc() {
+    const dvin = parseFloat($('s-dvin').value); // mV
+    const taul = parseFloat($('s-taul').value); // ps
+    const cgdPct = parseFloat($('s-cgd').value); // %
+    let t1 = parseFloat($('s-t1').value);
+    let t2 = parseFloat($('s-t2').value);
+    if (t2 >= t1) {
+      t2 = t1 - 1;
+      $('s-t2').value = t2;
+    }
+    const tin = parseFloat($('s-tin').value); // ps
+
+    $('v-dvin').textContent = `${dvin.toFixed(2)} mV`;
+    $('v-taul').textContent = `${taul} ps`;
+    $('v-cgd').textContent = `${cgdPct.toFixed(2)} %`;
+    $('v-t1').textContent = `${t1} ps`;
+    $('v-t2').textContent = `${t2} ps`;
+    $('v-tin').textContent = `${tin} ps`;
+
+    const Vdd = 1000; // mV
+    const Apre = 4;
+    const dv0 = Math.max(0.01, Apre * dvin);
+    const treg = taul * Math.log(Vdd / dv0);
+    const vkb = 800 * (cgdPct / 100); // mV peak kickback
+    const tlsb = t1 - t2;
+    const dout = Math.ceil(tin / tlsb);
+
+    $('m-treg').textContent = `${treg.toFixed(1)} ps`;
+    $('m-treg').className = 'v ' + (treg < 120 ? 'good' : treg < 200 ? 'warn' : 'bad');
+    $('m-vkb').textContent = `${vkb.toFixed(2)} mV`;
+    $('m-vkb').className = 'v ' + (vkb < 4 ? 'good' : vkb < 10 ? 'warn' : 'bad');
+    $('m-tlsb').textContent = `${tlsb.toFixed(1)} ps`;
+    $('m-dout').textContent = `${dout} 级`;
+
+    const cv = $('cv-tdc');
+    const ctx = cv.getContext('2d');
+    const C = getColors();
+    const W = cv.width, H = cv.height;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Top panel: StrongARM regeneration + kickback spike
+    const B1 = { x: 64, y: 34, w: 790, h: 175 };
+    ctx.strokeStyle = C.border;
+    ctx.strokeRect(B1.x, B1.y, B1.w, B1.h);
+    ctx.fillStyle = C.text;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('StrongARM 锁存器输出再生波形 (Vout+ 蓝 / Vout- 紫) 与输入端回踢电压尖峰 (红, ×20 显示)', B1.x, B1.y - 10);
+
+    const tMax = 260; // ps
+    ctx.strokeStyle = C.grid;
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = C.muted;
+    for (let t = 0; t <= tMax; t += 40) {
+      const gx = B1.x + (t / tMax) * B1.w;
+      ctx.beginPath(); ctx.moveTo(gx, B1.y); ctx.lineTo(gx, B1.y + B1.h); ctx.stroke();
+      ctx.fillText(`${t}ps`, gx - 12, B1.y + B1.h + 14);
+    }
+
+    const tPre = 28; // pre-amplification delay ps
+    function vToY(v) { return B1.y + B1.h - (Math.max(0, Math.min(1.05, v)) / 1.05) * B1.h; }
+
+    // Vout+ and Vout-
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = C.accent;
+    ctx.beginPath();
+    for (let i = 0; i <= 260; i++) {
+      const t = (i / 260) * tMax;
+      let vp = 1.0;
+      if (t > tPre) {
+        const dt = t - tPre;
+        const diff = Math.min(1.0, (dv0 / 1000) * Math.exp(dt / taul));
+        const cm = Math.max(0.5, 1.0 - 0.5 * Math.min(1, dt / 25));
+        vp = Math.min(1.0, cm + diff * 0.5);
+      }
+      const px = B1.x + (t / tMax) * B1.w;
+      if (i === 0) ctx.moveTo(px, vToY(vp)); else ctx.lineTo(px, vToY(vp));
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = C.accent2;
+    ctx.beginPath();
+    for (let i = 0; i <= 260; i++) {
+      const t = (i / 260) * tMax;
+      let vn = 1.0;
+      if (t > tPre) {
+        const dt = t - tPre;
+        const diff = Math.min(1.0, (dv0 / 1000) * Math.exp(dt / taul));
+        const cm = Math.max(0.5, 1.0 - 0.5 * Math.min(1, dt / 25));
+        vn = Math.max(0.0, cm - diff * 0.5);
+      }
+      const px = B1.x + (t / tMax) * B1.w;
+      if (i === 0) ctx.moveTo(px, vToY(vn)); else ctx.lineTo(px, vToY(vn));
+    }
+    ctx.stroke();
+
+    // Kickback spike scaled ×20 around 0.5V baseline
+    ctx.strokeStyle = C.bad;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i <= 260; i++) {
+      const t = (i / 260) * tMax;
+      const spike1 = Math.exp(-Math.pow((t - tPre) / 8, 2)) * (vkb / 1000) * 18;
+      const spike2 = Math.exp(-Math.pow((t - (tPre + treg * 0.85)) / 7, 2)) * (vkb / 1000) * 14;
+      const val = 0.22 + spike1 + spike2;
+      const px = B1.x + (t / tMax) * B1.w;
+      if (i === 0) ctx.moveTo(px, vToY(val)); else ctx.lineTo(px, vToY(val));
+    }
+    ctx.stroke();
+
+    // Resolve time marker
+    const resX = B1.x + Math.min(1, (tPre + treg) / tMax) * B1.w;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = C.good;
+    ctx.beginPath(); ctx.moveTo(resX, B1.y); ctx.lineTo(resX, B1.y + B1.h); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = C.good;
+    ctx.fillText(`判决完成 t=${(tPre + treg).toFixed(0)}ps`, Math.min(resX + 6, B1.x + B1.w - 115), B1.y + 18);
+
+    // Bottom panel: Vernier TDC dual delay-line race
+    const B2 = { x: 64, y: 256, w: 790, h: 162 };
+    ctx.strokeStyle = C.border;
+    ctx.strokeRect(B2.x, B2.y, B2.w, B2.h);
+    ctx.fillStyle = C.text;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`游标卡尺 (Vernier) TDC 双延迟链追赶图：Start 慢链 (τ₁=${t1}ps) vs Stop 快链 (τ₂=${t2}ps)`, B2.x, B2.y - 10);
+
+    const maxStages = Math.max(12, Math.min(24, dout + 4));
+    const maxTime = Math.max(tin + maxStages * t2, maxStages * t1) * 1.05;
+
+    ctx.strokeStyle = C.grid;
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = C.muted;
+    for (let s = 0; s <= maxStages; s += 2) {
+      const gx = B2.x + (s / maxStages) * B2.w;
+      ctx.beginPath(); ctx.moveTo(gx, B2.y); ctx.lineTo(gx, B2.y + B2.h); ctx.stroke();
+      ctx.fillText(`S${s}`, gx - 8, B2.y + B2.h + 14);
+    }
+
+    function tY(t) { return B2.y + B2.h - (t / maxTime) * B2.h; }
+
+    // Start line: t = s * t1
+    ctx.strokeStyle = C.accent;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let s = 0; s <= maxStages; s++) {
+      const px = B2.x + (s / maxStages) * B2.w;
+      const py = tY(s * t1);
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Stop line: t = tin + s * t2
+    ctx.strokeStyle = C.warn;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let s = 0; s <= maxStages; s++) {
+      const px = B2.x + (s / maxStages) * B2.w;
+      const py = tY(tin + s * t2);
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Mark crossing stage
+    const crossS = tin / tlsb;
+    if (crossS <= maxStages) {
+      const cx = B2.x + (crossS / maxStages) * B2.w;
+      const cy = tY(crossS * t1);
+      ctx.fillStyle = C.good;
+      ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillText(`追上翻转: D_out = ${dout} (剩余误差 ≤ ${tlsb}ps)`, Math.min(cx + 10, B2.x + B2.w - 230), Math.max(cy - 8, B2.y + 18));
+    }
+  }
+
+  // =========================================================
+  // TAB 3: Analog CiM Crossbar MAC & IR-Drop Error
+  // =========================================================
+  // Deterministic PRNG so sliders change smoothly without random flicker
+  function mulberry32(seed) {
+    return function () {
+      let t = (seed += 0x6d2b79f5);
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randn(rng) {
+    const u = Math.max(1e-7, rng());
+    const v = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  function renderCim() {
+    const N = parseInt($('s-n').value, 10);
+    const rw = parseFloat($('s-rw').value); // Ohm
+    const ron = parseFloat($('s-ron').value) * 1e3; // Ohm
+    const sgPct = parseFloat($('s-sg').value) / 100;
+    const adcBits = parseInt($('s-adc').value, 10);
+
+    $('v-n').textContent = `${N} × ${N}`;
+    $('v-rw').textContent = `${rw.toFixed(1)} Ω`;
+    $('v-ron').textContent = `${(ron / 1e3).toFixed(0)} kΩ`;
+    $('v-sg').textContent = `${(sgPct * 100).toFixed(1)} %`;
+    $('v-adc').textContent = `${adcBits} bit`;
+
+    // Analytical 2D crossbar transmission-line attenuation factor:
+    // alpha = sqrt(rw / (2 * ron)) (assuming average conductance ~ 0.5 / ron)
+    const alpha = Math.sqrt(rw / (2 * ron));
+    function vRatio(r, c) {
+      // Driver on left (c=0), sense amplifier on bottom (r=N-1)
+      const wl = Math.cosh(alpha * (N - 1 - c)) / Math.cosh(alpha * (N - 1));
+      const bl = Math.cosh(alpha * r) / Math.cosh(alpha * (N - 1));
+      return wl * bl;
+    }
+    const cornerAtt = vRatio(0, N - 1);
+
+    // Simulate 28 random MAC dot products on the last column
+    const rng = mulberry32(20261215);
+    const idealVals = [];
+    const actualVals = [];
+    const levels = (1 << adcBits) - 1;
+    const maxIdeal = N * 0.5; // normalized full-scale estimate
+    let sumSqErr = 0, sumSqSig = 0;
+
+    for (let k = 0; k < 28; k++) {
+      let idl = 0, act = 0;
+      const density = 0.15 + 0.7 * (k / 27);
+      for (let i = 0; i < N; i++) {
+        const x = rng() < density ? rng() : 0;
+        const w = rng(); // normalized conductance 0..1
+        idl += x * w;
+        const att = vRatio(i, Math.floor(N * 0.7));
+        const wNoisy = Math.max(0, w * (1 + sgPct * randn(rng)));
+        act += x * wNoisy * att;
+      }
+      // ADC quantization over [0, maxIdeal]
+      const clamped = Math.max(0, Math.min(maxIdeal, act));
+      const quant = Math.round((clamped / maxIdeal) * levels) * (maxIdeal / levels);
+      idealVals.push(idl);
+      actualVals.push(quant);
+      sumSqErr += Math.pow(quant - idl, 2);
+      sumSqSig += idl * idl;
+    }
+
+    const nrmse = Math.sqrt(sumSqErr / Math.max(1e-9, sumSqSig)) * 100;
+    const sqnr = 10 * Math.log10(Math.max(1e-9, sumSqSig) / Math.max(1e-9, sumSqErr));
+    const enob = Math.max(0, (sqnr - 1.76) / 6.02);
+
+    $('m-vatt').textContent = `${(cornerAtt * 100).toFixed(1)} %`;
+    $('m-vatt').className = 'v ' + (cornerAtt > 0.85 ? 'good' : cornerAtt > 0.6 ? 'warn' : 'bad');
+    $('m-nrmse').textContent = `${nrmse.toFixed(2)} %`;
+    $('m-nrmse').className = 'v ' + (nrmse < 3 ? 'good' : nrmse < 8 ? 'warn' : 'bad');
+    $('m-sqnr').textContent = `${sqnr.toFixed(1)} dB`;
+    $('m-enob').textContent = `${enob.toFixed(2)} bit`;
+
+    const cv = $('cv-cim');
+    const ctx = cv.getContext('2d');
+    const C = getColors();
+    const W = cv.width, H = cv.height;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Left: 16x16 sampled heatmap of IR-drop effective voltage ratio
+    const H1 = { x: 56, y: 42, w: 340, h: 340 };
+    ctx.fillStyle = C.text;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('交叉阵列有效单元电压分布热力图 (IR-Drop)', H1.x, H1.y - 12);
+
+    const gridN = 16;
+    const cellW = H1.w / gridN;
+    const cellH = H1.h / gridN;
+    for (let r = 0; r < gridN; r++) {
+      for (let c = 0; c < gridN; c++) {
+        const rr = Math.floor((r / (gridN - 1)) * (N - 1));
+        const cc = Math.floor((c / (gridN - 1)) * (N - 1));
+        const ratio = vRatio(rr, cc);
+        // Color ramp: bad (red) -> warn (amber) -> good (emerald)
+        let rCol, gCol, bCol;
+        if (ratio > 0.7) {
+          const t = (ratio - 0.7) / 0.3;
+          rCol = Math.round(251 * (1 - t) + 52 * t);
+          gCol = Math.round(191 * (1 - t) + 211 * t);
+          bCol = Math.round(36 * (1 - t) + 153 * t);
+        } else {
+          const t = Math.max(0, ratio / 0.7);
+          rCol = Math.round(248 * (1 - t) + 251 * t);
+          gCol = Math.round(113 * (1 - t) + 191 * t);
+          bCol = Math.round(113 * (1 - t) + 36 * t);
+        }
+        ctx.fillStyle = `rgb(${rCol},${gCol},${bCol})`;
+        ctx.fillRect(H1.x + c * cellW, H1.y + r * cellH, cellW - 1, cellH - 1);
+      }
+    }
+    ctx.strokeStyle = C.border;
+    ctx.strokeRect(H1.x, H1.y, H1.w, H1.h);
+    ctx.fillStyle = C.muted;
+    ctx.font = '11px sans-serif';
+    ctx.fillText('WL 驱动侧 →', H1.x, H1.y + H1.h + 18);
+    ctx.fillText('BL ADC 读出端 (底部)', H1.x + H1.w - 125, H1.y + H1.h + 18);
+
+    // Right: Ideal vs Actual MAC scatter
+    const H2 = { x: 470, y: 42, w: 380, h: 340 };
+    ctx.strokeStyle = C.border;
+    ctx.strokeRect(H2.x, H2.y, H2.w, H2.h);
+    ctx.fillStyle = C.text;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('理想 MAC vs 含 IR-Drop/涨落/ADC 实测 MAC', H2.x, H2.y - 12);
+
+    const maxPlot = Math.max(maxIdeal, ...idealVals) * 1.05;
+    ctx.strokeStyle = C.grid;
+    ctx.fillStyle = C.muted;
+    ctx.font = '11px sans-serif';
+    for (let i = 0; i <= 4; i++) {
+      const gx = H2.x + (i / 4) * H2.w;
+      const gy = H2.y + H2.h - (i / 4) * H2.h;
+      ctx.beginPath(); ctx.moveTo(gx, H2.y); ctx.lineTo(gx, H2.y + H2.h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(H2.x, gy); ctx.lineTo(H2.x + H2.w, gy); ctx.stroke();
+      ctx.fillText(`${((i / 4) * maxPlot).toFixed(0)}`, gx - 8, H2.y + H2.h + 18);
+      ctx.fillText(`${((i / 4) * maxPlot).toFixed(0)}`, H2.x - 28, gy + 4);
+    }
+
+    // Ideal diagonal y = x
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = C.good;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(H2.x, H2.y + H2.h);
+    ctx.lineTo(H2.x + H2.w, H2.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Scatter points
+    idealVals.forEach((iv, idx) => {
+      const av = actualVals[idx];
+      const px = H2.x + (iv / maxPlot) * H2.w;
+      const py = H2.y + H2.h - (av / maxPlot) * H2.h;
+      ctx.fillStyle = C.accent;
+      ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = C.good;
+    ctx.fillText('理想 y = x 基准线', H2.x + 14, H2.y + 22);
+    ctx.fillStyle = C.accent;
+    ctx.fillText('实测 CiM 输出 (含 IR-Drop 偏低与量化台阶)', H2.x + 14, H2.y + 40);
+  }
+
+  function renderAll() {
+    renderXtal();
+    renderTdc();
+    renderCim();
+  }
+
+  document.querySelectorAll('input[type="range"]').forEach((el) => {
+    el.addEventListener('input', renderAll);
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

@@ -116,51 +116,63 @@
   </section>
 
   <section id="lab-directory" class="card" style="margin-top:24px;">
-    <h2 style="margin:0 0 6px;font-size:15px;color:#38bdf8;">全套 24 份专项交互式 Livebook 实验室直达（四学科各 6 份全覆盖）</h2>
+    <h2 style="margin:0 0 6px;font-size:15px;color:#38bdf8;">全套 36 份专项交互式 Livebook 实验室直达（四学科各 9 份全覆盖）</h2>
     <p style="margin:0 0 14px;font-size:12px;color:#94a3b8;">每份实验室均为零外部依赖 HTML5 Canvas 实时仿真，直接联动对应学科主线知识点。</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;font-size:12px;">
       <div style="background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px;">
-        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">① 电路与模拟电子（6 份）</div>
+        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">① 电路与模拟电子（9 份）</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="ee-lab-circuits.html" style="color:#e2e8f0;text-decoration:none;">→ RLC 瞬态与正弦稳态相量</a>
           <a href="ee-lab-opamp-thevenin.html" style="color:#e2e8f0;text-decoration:none;">→ 戴维南等效与运放负反馈</a>
           <a href="ee-lab-analog-ic.html" style="color:#e2e8f0;text-decoration:none;">→ 模拟 IC 放大器、密勒补偿与噪声</a>
           <a href="ee-lab-pll-vco-bandgap.html" style="color:#e2e8f0;text-decoration:none;">→ 锁相环 PLL / VCO / 带隙基准</a>
           <a href="ee-lab-rf-smith-adc.html" style="color:#e2e8f0;text-decoration:none;">→ RF Smith 圆图与 Σ-Δ/SAR ADC</a>
-          <a href="ee-lab-ldo-tia-esd.html" style="color:#22c55e;text-decoration:none;">→ LDO PSRR / 光电 TIA / ESD 钳位 ★</a>
+          <a href="ee-lab-ldo-tia-esd.html" style="color:#e2e8f0;text-decoration:none;">→ LDO PSRR / 光电 TIA / ESD 钳位</a>
+          <a href="ee-lab-sc-chopper-cmfb.html" style="color:#e2e8f0;text-decoration:none;">→ 开关电容 / 斩波稳零 / 小数 PLL</a>
+          <a href="ee-lab-classd-dac-wilkinson.html" style="color:#e2e8f0;text-decoration:none;">→ Class-D 功放 / 电流舵 DAC / 功分器</a>
+          <a href="ee-lab-xtal-tdc-cim.html" style="color:#22c55e;text-decoration:none;">→ 晶振相位噪声 / 游标 TDC / 模拟存内计算 ★</a>
         </div>
       </div>
       <div style="background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px;">
-        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">② 数字逻辑与高速硬件（6 份）</div>
+        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">② 数字逻辑与高速硬件（9 份）</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="ee-lab-digital.html" style="color:#e2e8f0;text-decoration:none;">→ 组合/时序逻辑与建立保持时间</a>
           <a href="ee-lab-kmap-fifo.html" style="color:#e2e8f0;text-decoration:none;">→ 卡诺图化简与异步 FIFO 跨时钟域</a>
           <a href="ee-lab-highspeed-sipi.html" style="color:#e2e8f0;text-decoration:none;">→ 高速传输线反射、串扰与 SI/PI</a>
           <a href="ee-lab-serdes-ddr-bus.html" style="color:#e2e8f0;text-decoration:none;">→ SerDes 眼图 / DDR 时序 / 嵌入式总线</a>
           <a href="ee-lab-rtos-cache-pdn.html" style="color:#e2e8f0;text-decoration:none;">→ RTOS 调度 / 流水线 / PDN 反谐振</a>
-          <a href="ee-lab-canfd-dvfs-pcie.html" style="color:#22c55e;text-decoration:none;">→ CAN-FD / DVFS 功耗 / PCIe PAM4 眼图 ★</a>
+          <a href="ee-lab-canfd-dvfs-pcie.html" style="color:#e2e8f0;text-decoration:none;">→ CAN-FD / DVFS 功耗 / PCIe PAM4 眼图</a>
+          <a href="ee-lab-systolic-ecc-ooo.html" style="color:#e2e8f0;text-decoration:none;">→ 脉动阵列 / SECDED ECC / 乱序执行</a>
+          <a href="ee-lab-gpu-axi-ocv.html" style="color:#e2e8f0;text-decoration:none;">→ GPU Warp / AXI4 突发 / POCV 时序</a>
+          <a href="ee-lab-cordic-upf-tsn.html" style="color:#22c55e;text-decoration:none;">→ CORDIC 流水 / UPF 电源域 / TSN 调度 ★</a>
         </div>
       </div>
       <div style="background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px;">
-        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">③ 信号与系统及 DSP（6 份）</div>
+        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">③ 信号与系统及 DSP（9 份）</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="ee-lab-dsp.html" style="color:#e2e8f0;text-decoration:none;">→ 卷积、Z 平面极零点与数字滤波</a>
           <a href="ee-lab-window-fft.html" style="color:#e2e8f0;text-decoration:none;">→ 窗函数频谱泄漏与 FFT 栅栏效应</a>
           <a href="ee-lab-adaptive-multirate.html" style="color:#e2e8f0;text-decoration:none;">→ LMS/RLS 自适应与多速率重采样</a>
           <a href="ee-lab-comm-ekf-dsp.html" style="color:#e2e8f0;text-decoration:none;">→ 匹配滤波 / Costas 环 / EKF 估计</a>
           <a href="ee-lab-ofdm-radar-beamforming.html" style="color:#e2e8f0;text-decoration:none;">→ OFDM / 相控阵波束 / FMCW 雷达</a>
-          <a href="ee-lab-shannon-ldpc-pf.html" style="color:#22c55e;text-decoration:none;">→ 香农容量 / LDPC 译码 / 粒子滤波 ★</a>
+          <a href="ee-lab-shannon-ldpc-pf.html" style="color:#e2e8f0;text-decoration:none;">→ 香农容量 / LDPC 译码 / 粒子滤波</a>
+          <a href="ee-lab-cs-mimo-music.html" style="color:#e2e8f0;text-decoration:none;">→ 压缩感知 / MIMO 容量 / MUSIC 谱估计</a>
+          <a href="ee-lab-radar-sdr-gnss.html" style="color:#e2e8f0;text-decoration:none;">→ LFM 雷达 CFAR / SDR / GNSS 捕获</a>
+          <a href="ee-lab-sar-fading-bearing.html" style="color:#22c55e;text-decoration:none;">→ SAR 距离徙动 / 多径衰落 / 轴承包络解调 ★</a>
         </div>
       </div>
       <div style="background:#0f172a;border:1px solid #334155;border-radius:10px;padding:12px;">
-        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">④ 自动控制与电力电子（6 份）</div>
+        <div style="color:#38bdf8;font-weight:700;margin-bottom:8px;">④ 自动控制与电力电子（9 份）</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="ee-lab-control.html" style="color:#e2e8f0;text-decoration:none;">→ 根轨迹、Bode 裕度与超前滞后校正</a>
           <a href="ee-lab-kalman-mpc.html" style="color:#e2e8f0;text-decoration:none;">→ 卡尔曼滤波与 MPC 滚动时域控制</a>
           <a href="ee-lab-power-dcdc.html" style="color:#e2e8f0;text-decoration:none;">→ Buck/Boost 状态空间平均与斜坡补偿</a>
           <a href="ee-lab-foc-magnetics-pfc.html" style="color:#e2e8f0;text-decoration:none;">→ PMSM 矢量 FOC / 磁性元件 / 数字 PFC</a>
           <a href="ee-lab-llc-smc-bms.html" style="color:#e2e8f0;text-decoration:none;">→ 滑模 SMC / LLC 软开关 / BMS EKF</a>
-          <a href="ee-lab-robotics-vsg-thermal.html" style="color:#22c55e;text-decoration:none;">→ 机械臂阻抗 / 虚拟同步机 / 结温热阻 ★</a>
+          <a href="ee-lab-robotics-vsg-thermal.html" style="color:#e2e8f0;text-decoration:none;">→ 机械臂阻抗 / 虚拟同步机 / 结温热阻</a>
+          <a href="ee-lab-dab-wpt-quadrotor.html" style="color:#e2e8f0;text-decoration:none;">→ DAB 移相 / 无线传能 WPT / 四旋翼 SE(3)</a>
+          <a href="ee-lab-svpwm-hinf-adcs.html" style="color:#e2e8f0;text-decoration:none;">→ SVPWM 六边形 / 自动驾驶 MPC / 卫星姿控</a>
+          <a href="ee-lab-emi-ecms-vpd48v.html" style="color:#22c55e;text-decoration:none;">→ 共模 EMI 滤波 / 混动 ECMS / AI 48V 供电 ★</a>
         </div>
       </div>
     </div>

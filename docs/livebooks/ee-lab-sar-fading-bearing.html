@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>k-system · SAR 成像 / 多径衰落 / 轴承包络解调 Livebook 实验室</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#f43f5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"JetBrains Mono", ui-monospace, Menlo, monospace; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--border); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+  header h1 { margin:0; font-size:17px; color:var(--accent); }
+  header p { margin:4px 0 0; font-size:12px; color:var(--muted); }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; padding:14px 24px 0; }
+  .tab { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:8px 14px; cursor:pointer; font:inherit; font-size:13px; }
+  .tab.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
+  main { padding:18px 24px 32px; max-width:1180px; margin:0 auto; }
+  .panel { display:none; grid-template-columns:320px 1fr; gap:18px; }
+  .panel.active { display:grid; }
+  @media (max-width:860px){ .panel.active { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .ctrl { margin-bottom:14px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; color:#cbd5e1; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--accent); }
+  .kpi-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:12px; }
+  .kpi { background:#0f172a; border:1px solid var(--border); border-radius:8px; padding:10px; }
+  .kpi .k { font-size:11px; color:var(--muted); }
+  .kpi .v { font-size:14px; font-weight:700; color:var(--accent); margin-top:2px; }
+  canvas { width:100%; height:390px; background:#0b1120; border-radius:10px; border:1px solid var(--border); display:block; }
+  .note { margin-top:10px; font-size:12px; color:#cbd5e1; line-height:1.55; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>k-system · SAR 成像 / 无线多径衰落 / 轴承故障包络解调实验室</h1>
+    <p>对应信号与系统及 DSP 第九波知识点（KP 338–344）：Rayleigh/Rician 衰落、Hilbert 包络谱与 SAR 距离-多普勒压缩</p>
+  </div>
+  <a href="ee-lab-workbench.html" style="color:#38bdf8;font-size:13px;text-decoration:none;">← 返回 32 份 Livebook 总控台</a>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="fading">1. Rayleigh / Rician 衰落与 Jakes 谱</button>
+  <button class="tab" data-tab="bearing">2. 轴承冲击 Hilbert 包络解调</button>
+  <button class="tab" data-tab="sar">3. SAR 距离徙动与方位压缩</button>
+</div>
+
+<main>
+  <section id="tab-fading" class="panel active">
+    <div class="card">
+      <div class="ctrl"><label><span>Rician 直射比 K (dB)</span><b id="fad-k-v">0</b></label><input id="fad-k" type="range" min="-20" max="15" step="1" value="0"></div>
+      <div class="ctrl"><label><span>移动车速 v (km/h)</span><b id="fad-v-v">120</b></label><input id="fad-v" type="range" min="10" max="300" step="10" value="120"></div>
+      <div class="ctrl"><label><span>载波频率 f_c (GHz)</span><b id="fad-fc-v">3.5</b></label><input id="fad-fc" type="range" min="0.9" max="6.0" step="0.1" value="3.5"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">最大多普勒 f_d</div><div class="v" id="fad-fd">-</div></div>
+        <div class="kpi"><div class="k">相干时间 T_c</div><div class="v" id="fad-tc">-</div></div>
+        <div class="kpi"><div class="k">信道类型</div><div class="v" id="fad-type">-</div></div>
+        <div class="kpi"><div class="k">深衰落概率(&lt;-10dB)</div><div class="v" id="fad-out">-</div></div>
+      </div>
+      <div class="note">K 越小越接近 Rayleigh 深衰落；右图上部为 Jakes 多普勒 U 型功率谱，下部为包络时域起伏（dB）。</div>
+    </div>
+    <div class="card"><canvas id="cv-fading" width="760" height="390"></canvas></div>
+  </section>
+
+  <section id="tab-bearing" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>主轴转频 f_r (Hz)</span><b id="brg-fr-v">25</b></label><input id="brg-fr" type="range" min="10" max="60" step="1" value="25"></div>
+      <div class="ctrl"><label><span>滚珠数量 Z</span><b id="brg-z-v">9</b></label><input id="brg-z" type="range" min="6" max="14" step="1" value="9"></div>
+      <div class="ctrl"><label><span>径比 d/D</span><b id="brg-ratio-v">0.20</b></label><input id="brg-ratio" type="range" min="0.10" max="0.35" step="0.01" value="0.20"></div>
+      <div class="ctrl"><label><span>背景噪声强度 σ_n</span><b id="brg-noise-v">0.35</b></label><input id="brg-noise" type="range" min="0.05" max="1.0" step="0.05" value="0.35"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">外圈故障 BPFO</div><div class="v" id="brg-bpfo">-</div></div>
+        <div class="kpi"><div class="k">内圈故障 BPFI</div><div class="v" id="brg-bpfi">-</div></div>
+        <div class="kpi"><div class="k">冲击共振带</div><div class="v">3.2 kHz</div></div>
+        <div class="kpi"><div class="k">解调检出状态</div><div class="v" id="brg-st">-</div></div>
+      </div>
+      <div class="note">上栏显示高频载波调制的周期冲击波形，下栏为经带通与 Hilbert 解析包络解调后的低频故障特征谱线（BPFO 及倍频）。</div>
+    </div>
+    <div class="card"><canvas id="cv-bearing" width="760" height="390"></canvas></div>
+  </section>
+
+  <section id="tab-sar" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>天线长度 L_a (m)</span><b id="sar-la-v">10</b></label><input id="sar-la" type="range" min="2" max="20" step="1" value="10"></div>
+      <div class="ctrl"><label><span>斜距 R₀ (km)</span><b id="sar-r0-v">800</b></label><input id="sar-r0" type="range" min="200" max="1200" step="50" value="800"></div>
+      <div class="ctrl"><label><span>RCMC 校正比例 (%)</span><b id="sar-rcmc-v">100</b></label><input id="sar-rcmc" type="range" min="0" max="100" step="5" value="100"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">理论方位分辨率 ρ_a</div><div class="v" id="sar-ra">-</div></div>
+        <div class="kpi"><div class="k">合成孔径长度 L_syn</div><div class="v" id="sar-lsyn">-</div></div>
+        <div class="kpi"><div class="k">最大距离徙动 ΔR</div><div class="v" id="sar-dr">-</div></div>
+        <div class="kpi"><div class="k">点目标主瓣锐度</div><div class="v" id="sar-psf">-</div></div>
+      </div>
+      <div class="note">拖动 RCMC 校正比例从 0% 到 100%，直观观察点目标距离徙动弯曲轨迹如何被拉直并聚集成锐利二维 Sinc 冲激响应。</div>
+    </div>
+    <div class="card"><canvas id="cv-sar" width="760" height="390"></canvas></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+document.querySelectorAll('.tab').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    $('tab-' + b.dataset.tab).classList.add('active');
+    drawAll();
+  };
+});
+
+function drawFading() {
+  const KdB = +$('fad-k').value, vKmh = +$('fad-v').value, fc = +$('fad-fc').value;
+  $('fad-k-v').textContent = KdB; $('fad-v-v').textContent = vKmh; $('fad-fc-v').textContent = fc.toFixed(1);
+  const v = vKmh / 3.6, fd = v * fc * 1e9 / 3e8, tc = 0.423 / fd;
+  const K = Math.pow(10, KdB / 10);
+  $('fad-fd').textContent = fd.toFixed(1) + ' Hz';
+  $('fad-tc').textContent = (tc * 1000).toFixed(2) + ' ms';
+  $('fad-type').textContent = KdB <= -10 ? 'Rayleigh 衰落' : 'Rician (LOS)';
+  const outProb = KdB <= -10 ? (1 - Math.exp(-0.1)) * 100 : Math.max(0.1, (1 - Math.exp(-0.1)) * 100 / (1 + K * 1.6));
+  $('fad-out').textContent = outProb.toFixed(1) + '%';
+
+  const cv = $('cv-fading'), ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  // Top: Jakes spectrum
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(50, 18, w - 70, 155);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('Jakes U型多普勒功率谱 S(f) (-f_d ~ +f_d)', 60, 34);
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.2; ctx.beginPath();
+  for (let i = 1; i < 299; i++) {
+    const u = -0.98 + 1.96 * i / 300;
+    const s = Math.min(4.5, 1 / Math.sqrt(1 - u * u));
+    const px = 50 + (i / 300) * (w - 70), py = 165 - (s / 4.8) * 125;
+    i === 1 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  if (KdB > -10) {
+    const midX = 50 + (w - 70) / 2;
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(midX, 165); ctx.lineTo(midX, 45); ctx.stroke();
+    ctx.fillStyle = '#f59e0b'; ctx.fillText('LOS 分量 (K=' + KdB + 'dB)', midX + 8, 56);
+  }
+  // Bottom: Fading envelope dB
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(50, 195, w - 70, 170);
+  ctx.fillStyle = '#94a3b8'; ctx.fillText('时域衰落包络 |h(t)| (dB)', 60, 212);
+  ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 1.8; ctx.beginPath();
+  const losAmp = Math.sqrt(K / (K + 1)), nlosAmp = Math.sqrt(1 / (K + 1));
+  for (let i = 0; i <= 320; i++) {
+    const t = i / 320 * 0.04;
+    let re = losAmp, im = 0;
+    for (let m = 1; m <= 8; m++) {
+      const ang = 2 * Math.PI * fd * Math.cos(m * 0.71) * t + m * 1.9;
+      re += (nlosAmp / Math.sqrt(8)) * Math.cos(ang);
+      im += (nlosAmp / Math.sqrt(8)) * Math.sin(ang);
+    }
+    const db = Math.max(-28, Math.min(8, 20 * Math.log10(Math.hypot(re, im) + 1e-4)));
+    const px = 50 + (i / 320) * (w - 70), py = 230 + ((8 - db) / 36) * 128;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function drawBearing() {
+  const fr = +$('brg-fr').value, Z = +$('brg-z').value, ratio = +$('brg-ratio').value, noise = +$('brg-noise').value;
+  $('brg-fr-v').textContent = fr; $('brg-z-v').textContent = Z; $('brg-ratio-v').textContent = ratio.toFixed(2); $('brg-noise-v').textContent = noise.toFixed(2);
+  const bpfo = 0.5 * Z * fr * (1 - ratio), bpfi = 0.5 * Z * fr * (1 + ratio);
+  $('brg-bpfo').textContent = bpfo.toFixed(1) + ' Hz';
+  $('brg-bpfi').textContent = bpfi.toFixed(1) + ' Hz';
+  $('brg-st').textContent = noise < 0.75 ? '清晰检出' : '需增强谱峭度滤波';
+
+  const cv = $('cv-bearing'), ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(50, 18, w - 70, 155);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('周期高频冲击振动波形（共振载波 + 衰减包络）', 60, 34);
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.4; ctx.beginPath();
+  const T = 1 / bpfo;
+  for (let i = 0; i <= 360; i++) {
+    const t = i / 360 * (4 * T);
+    const tau = t % T;
+    const env = Math.exp(-tau * bpfo * 9);
+    const sig = env * Math.sin(2 * Math.PI * 3200 * t) + noise * 0.45 * Math.sin(i * 19.7 + i * i * 0.13);
+    const px = 50 + (i / 360) * (w - 70), py = 102 - sig * 44;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(50, 195, w - 70, 170);
+  ctx.fillStyle = '#94a3b8'; ctx.fillText('Hilbert 包络谱：清晰检出 BPFO (1×, 2×, 3×)', 60, 212);
+  const fMax = bpfo * 3.8;
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = 0; i <= 340; i++) {
+    const f = (i / 340) * fMax;
+    let mag = noise * 0.15 * (0.5 + 0.5 * Math.abs(Math.sin(i * 11.3)));
+    for (let k = 1; k <= 3; k++) {
+      mag += (0.95 / k) * Math.exp(-Math.pow((f - k * bpfo) / (bpfo * 0.045), 2));
+    }
+    const px = 50 + (i / 340) * (w - 70), py = 355 - Math.min(1.15, mag) * 115;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function drawSAR() {
+  const La = +$('sar-la').value, R0 = +$('sar-r0').value * 1000, rcmc = +$('sar-rcmc').value / 100;
+  $('sar-la-v').textContent = La; $('sar-r0-v').textContent = $('sar-r0').value; $('sar-rcmc-v').textContent = $('sar-rcmc').value;
+  const lam = 0.056, ra = La / 2, lsyn = lam * R0 / La, dr = (lsyn * lsyn) / (8 * R0);
+  $('sar-ra').textContent = ra.toFixed(1) + ' m';
+  $('sar-lsyn').textContent = (lsyn / 1000).toFixed(2) + ' km';
+  $('sar-dr').textContent = dr.toFixed(2) + ' m';
+  $('sar-psf').textContent = rcmc > 0.85 ? '高聚焦主瓣' : (rcmc > 0.4 ? '部分散焦' : '严重距离徙动');
+
+  const cv = $('cv-sar'), ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(50, 20, w - 70, 160);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('距离-多普勒域轨迹：残余弯曲度 = ' + ((1 - rcmc) * 100).toFixed(0) + '%', 60, 38);
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 260; i++) {
+    const u = -1 + 2 * i / 260;
+    const curve = (1 - rcmc) * u * u * 75;
+    const px = 50 + (i / 260) * (w - 70), py = 80 + curve;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(50, 200, w - 70, 165);
+  ctx.fillStyle = '#94a3b8'; ctx.fillText('方位向脉冲压缩点目标响应 (Sinc 聚焦剖面)', 60, 218);
+  ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.2; ctx.beginPath();
+  const widthFactor = 1 + (1 - rcmc) * 3.5;
+  for (let i = 0; i <= 300; i++) {
+    const x = (-10 + 20 * i / 300) / widthFactor;
+    const sinc = Math.abs(x) < 1e-4 ? 1 : Math.abs(Math.sin(Math.PI * x) / (Math.PI * x));
+    const amp = sinc / Math.sqrt(widthFactor);
+    const px = 50 + (i / 300) * (w - 70), py = 352 - amp * 120;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function drawAll() { drawFading(); drawBearing(); drawSAR(); }
+document.querySelectorAll('input').forEach(el => el.addEventListener('input', drawAll));
+drawAll();
+</script>
+</body>
+</html>

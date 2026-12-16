@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GPU Warp、AXI4 突发与 POCV/IR-Drop 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --panel: #0b1220;
+    --line: #334155;
+    --txt: #e2e8f0;
+    --muted: #94a3b8;
+    --acc: #14b8a6;
+    --acc2: #38bdf8;
+    --warn: #f59e0b;
+    --bad: #f43f5e;
+    --good: #34d399;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--txt);
+    padding: 18px;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .hdr h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(20, 184, 166, 0.16);
+    color: var(--acc);
+    border: 1px solid var(--acc);
+    font-weight: 600;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { border-color: var(--acc); color: #f8fafc; }
+  .tab.active { background: var(--acc); color: #042f2e; border-color: var(--acc); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .section-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 0 0 10px 0;
+  }
+  .ctrl { margin-bottom: 12px; }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    margin-bottom: 4px;
+  }
+  .ctrl label span { color: var(--acc2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
+  input[type="range"] { width: 100%; accent-color: var(--acc); cursor: pointer; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+  }
+  .toggle-row input { accent-color: var(--acc); width: 16px; height: 16px; cursor: pointer; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px 10px;
+  }
+  .kpi .k { font-size: 11px; color: var(--muted); }
+  .kpi .v { font-size: 16px; font-weight: 700; color: #f8fafc; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .kpi .v.good { color: var(--good); }
+  .kpi .v.warn { color: var(--warn); }
+  .kpi .v.bad { color: var(--bad); }
+  .canvas-box {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px;
+  }
+  canvas { width: 100%; height: 420px; display: block; border-radius: 6px; }
+  .note {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(56, 189, 248, 0.08);
+    border-left: 3px solid var(--acc2);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #cbd5e1;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>GPU Warp、AXI4 突发与 POCV/IR-Drop 交互实验室</h1>
+      <div class="sub">K-System 数字硬件与体系结构 Wave 8 · 节点 234–240 · 零外部依赖 HTML5 Canvas 实时仿真</div>
+    </div>
+    <div class="badge">Livebook · 3 Labs</div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="gpu">1. GPU Warp 占用率与共享内存 Bank 冲突</button>
+    <button class="tab" data-tab="axi">2. AXI4 Outstanding 突发与流水线吞吐率</button>
+    <button class="tab" data-tab="pocv">3. POCV 时序统计裕量与 3D-IC IR-Drop 签核</button>
+  </div>
+
+  <!-- ==================== TAB 1: GPU WARP & BANK CONFLICT ==================== -->
+  <div id="tab-gpu" class="panel active">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">SM 资源与共享内存访问参数</div>
+        <div class="ctrl">
+          <label>每线程寄存器数 (Regs/Thread) <span id="v-regs">48</span></label>
+          <input id="s-regs" type="range" min="16" max="128" step="8" value="48" />
+        </div>
+        <div class="ctrl">
+          <label>每 Block 共享内存 (KB, 8 Warps/Block) <span id="v-smem">16 KB</span></label>
+          <input id="s-smem" type="range" min="4" max="64" step="4" value="16" />
+        </div>
+        <div class="ctrl">
+          <label>共享内存访问步长 (Stride, 32-bit Words) <span id="v-stride">4</span></label>
+          <input id="s-stride" type="range" min="1" max="32" step="1" value="4" />
+        </div>
+        <div class="ctrl">
+          <label>分支发散活跃线程占比 (%) <span id="v-div">75%</span></label>
+          <input id="s-div" type="range" min="10" max="100" step="5" value="75" />
+        </div>
+        <div class="toggle-row">
+          <span>开启 +1 列 Padding (Stride → Stride + 1)</span>
+          <input id="c-pad" type="checkbox" />
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">SM 活跃 Warp 数 / 上限 64</div><div class="v" id="k-warps">42 / 64</div></div>
+          <div class="kpi"><div class="k">理论占用率 (Occupancy)</div><div class="v" id="k-occ">65.6%</div></div>
+          <div class="kpi"><div class="k">共享内存冲突路数 (Way)</div><div class="v" id="k-way">4-way</div></div>
+          <div class="kpi"><div class="k">有效共享内存吞吐率</div><div class="v" id="k-smbw">25.0%</div></div>
+        </div>
+        <div class="note" id="n-gpu">
+          SM 寄存器总数固定为 65,536，共享内存上限 128 KB。Bank 冲突路数 = gcd(有效步长, 32)。勾选 Padding 可打破 2 的幂次步长冲突！
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">32-Bank 共享内存冲突热图与 SM 资源瓶颈分布</div>
+        <div class="canvas-box">
+          <canvas id="cv-gpu" width="820" height="420"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 2: AXI4 OUTSTANDING BURST ==================== -->
+  <div id="tab-axi" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">AXI4 读通道流水线参数</div>
+        <div class="ctrl">
+          <label>总线数据位宽 (Data Width, bit) <span id="v-width">256 bit</span></label>
+          <input id="s-width" type="range" min="64" max="512" step="64" value="256" />
+        </div>
+        <div class="ctrl">
+          <label>总线工作主频 (MHz) <span id="v-freq">400 MHz</span></label>
+          <input id="s-freq" type="range" min="100" max="1000" step="50" value="400" />
+        </div>
+        <div class="ctrl">
+          <label>单次突发拍数 (Burst Length, Beats) <span id="v-blen">8</span></label>
+          <input id="s-blen" type="range" min="1" max="32" step="1" value="8" />
+        </div>
+        <div class="ctrl">
+          <label>从设备往返延迟 RTT (Cycles) <span id="v-rtt">32</span></label>
+          <input id="s-rtt" type="range" min="4" max="64" step="2" value="32" />
+        </div>
+        <div class="ctrl">
+          <label>最大 Outstanding 并发深度 <span id="v-out">4</span></label>
+          <input id="s-out" type="range" min="1" max="16" step="1" value="4" />
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">理论峰值带宽</div><div class="v" id="k-peak">12.8 GB/s</div></div>
+          <div class="kpi"><div class="k">实际流水有效带宽</div><div class="v" id="k-eff">12.8 GB/s</div></div>
+          <div class="kpi"><div class="k">总线利用率</div><div class="v" id="k-util">100.0%</div></div>
+          <div class="kpi"><div class="k">满带宽所需最小 Outstanding</div><div class="v" id="k-minout">4</div></div>
+        </div>
+        <div class="note" id="n-axi">
+          当 Outstanding × Burst ≥ RTT 时，R 通道数据节拍无缝衔接，流水线气泡归零，彻底掩盖高延迟从设备往返时间。
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">AXI4 AR/R 通道多事务流水时序图与吞吐率曲线</div>
+        <div class="canvas-box">
+          <canvas id="cv-axi" width="820" height="420"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 3: POCV TIMING SIGMA & IR-DROP ==================== -->
+  <div id="tab-pocv" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">POCV 时序与 3D-IC 供电签核参数</div>
+        <div class="ctrl">
+          <label>关键路径逻辑级数 N <span id="v-stages">16</span></label>
+          <input id="s-stages" type="range" min="4" max="40" step="2" value="16" />
+        </div>
+        <div class="ctrl">
+          <label>单级标准差 σ_stage (ps, 标称 μ=45 ps) <span id="v-sigma">4.0 ps</span></label>
+          <input id="s-sigma" type="range" min="1.0" max="8.0" step="0.5" value="4.0" />
+        </div>
+        <div class="ctrl">
+          <label>SI 串扰耦合增量 Δt_SI (ps) <span id="v-si">35 ps</span></label>
+          <input id="s-si" type="range" min="0" max="120" step="5" value="35" />
+        </div>
+        <div class="ctrl">
+          <label>3D-IC 顶层峰值电流 I_peak (A, V_DD=0.80V) <span id="v-curr">45 A</span></label>
+          <input id="s-curr" type="range" min="10" max="90" step="5" value="45" />
+        </div>
+        <div class="ctrl">
+          <label>并联供电 TSV 数量 (单 TSV 60 mΩ) <span id="v-tsv">1500</span></label>
+          <input id="s-tsv" type="range" min="400" max="4000" step="100" value="1500" />
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">传统线性 OCV 3σ 悲观量</div><div class="v warn" id="k-ocv">+192 ps</div></div>
+          <div class="kpi"><div class="k">POCV √N·3σ 统计余量</div><div class="v good" id="k-pocv">+48 ps</div></div>
+          <div class="kpi"><div class="k">3D-IC IR Drop (% of 0.8V)</div><div class="v" id="k-ir">6.98%</div></div>
+          <div class="kpi"><div class="k">1 GHz 签核裕量 (Slack)</div><div class="v" id="k-slack">+115 ps</div></div>
+        </div>
+        <div class="note" id="n-pocv">
+          POCV 利用独立高斯方差累加 σ_path = √N · σ_stage，相比传统线性 OCV 释放海量悲观余量；同时 IR Drop 每增加 1% 约引入 1.8% 门延时恶化。
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">OCV vs POCV 概率密度分布与 1 GHz 时序/IR-Drop 预算条</div>
+        <div class="canvas-box">
+          <canvas id="cv-pocv" width="820" height="420"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  // Tab switching
+  const tabs = document.querySelectorAll('.tab');
+  const panels = document.querySelectorAll('.panel');
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabs.forEach(t => t.classList.remove('active'));
+      panels.forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      renderAll();
+    });
+  });
+
+  function gcd(a, b) {
+    a = Math.abs(a); b = Math.abs(b);
+    while (b) { const t = b; b = a % b; a = t; }
+    return a || 1;
+  }
+
+  // ==================== LAB 1: GPU ====================
+  function renderGPU() {
+    const regs = +document.getElementById('s-regs').value;
+    const smemBlock = +document.getElementById('s-smem').value;
+    const rawStride = +document.getElementById('s-stride').value;
+    const divPct = +document.getElementById('s-div').value;
+    const usePad = document.getElementById('c-pad').checked;
+
+    const effStride = usePad ? rawStride + 1 : rawStride;
+    document.getElementById('v-regs').textContent = regs;
+    document.getElementById('v-smem').textContent = smemBlock + ' KB';
+    document.getElementById('v-stride').textContent = rawStride + (usePad ? ' (+1→' + effStride + ')' : '');
+    document.getElementById('v-div').textContent = divPct + '%';
+
+    const maxWarps = 64;
+    const warpsByReg = Math.floor(65536 / (32 * regs));
+    const blocksBySmem = Math.floor(128 / smemBlock);
+    const warpsBySmem = blocksBySmem * 8;
+    const activeWarps = Math.min(maxWarps, warpsByReg, warpsBySmem);
+    const occ = (activeWarps / maxWarps) * 100;
+
+    // 32 banks count
+    const counts = new Array(32).fill(0);
+    for (let tid = 0; tid < 32; tid++) {
+      const bank = (tid * effStride) % 32;
+      counts[bank]++;
+    }
+    const way = Math.max(...counts);
+    const smbw = (100 / way);
+
+    document.getElementById('k-warps').textContent = `${activeWarps} / ${maxWarps}`;
+    const occEl = document.getElementById('k-occ');
+    occEl.textContent = occ.toFixed(1) + '%';
+    occEl.className = 'v ' + (occ >= 62 ? 'good' : occ >= 37 ? 'warn' : 'bad');
+
+    const wayEl = document.getElementById('k-way');
+    wayEl.textContent = way + '-way';
+    wayEl.className = 'v ' + (way === 1 ? 'good' : way <= 4 ? 'warn' : 'bad');
+
+    const smbwEl = document.getElementById('k-smbw');
+    smbwEl.textContent = smbw.toFixed(1) + '%';
+    smbwEl.className = 'v ' + (way === 1 ? 'good' : way <= 4 ? 'warn' : 'bad');
+
+    const bottleneck = (warpsByReg <= warpsBySmem && warpsByReg < maxWarps)
+      ? '寄存器堆受限'
+      : (warpsBySmem < maxWarps ? '共享内存容量受限' : '达到硬件最大 Warp 上限');
+    const effCompute = (occ * (divPct / 100)).toFixed(1);
+    document.getElementById('n-gpu').textContent =
+      `当前瓶颈：${bottleneck}（寄存器上限 ${warpsByReg} Warps，共享内存上限 ${warpsBySmem} Warps）。` +
+      `有效步长 = ${effStride}，gcd(${effStride}, 32) = ${gcd(effStride, 32)}，触发 ${way}-way Bank 冲突；叠加 ${divPct}% 分支活跃率后综合算力利用率约 ${effCompute}%。`;
+
+    const cv = document.getElementById('cv-gpu');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, W, H);
+
+    // Top section: 32 Bank bar chart
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('共享内存 32-Bank 线程命中分布 (每根柱 = 单 Bank 并发访问线程数)', 24, 28);
+
+    const chartX = 36, chartY = 48, chartW = W - 64, chartH = 165;
+    const barW = chartW / 32;
+    const maxScale = Math.max(4, way);
+
+    ctx.strokeStyle = '#1e293b';
+    for (let g = 0; g <= 4; g++) {
+      const y = chartY + chartH - (g / 4) * chartH;
+      ctx.beginPath(); ctx.moveTo(chartX, y); ctx.lineTo(chartX + chartW, y); ctx.stroke();
+    }
+
+    for (let b = 0; b < 32; b++) {
+      const c = counts[b];
+      const bh = (c / maxScale) * (chartH - 12);
+      const bx = chartX + b * barW + 2;
+      const by = chartY + chartH - bh;
+      ctx.fillStyle = c === 0 ? '#1e293b' : (c === 1 ? '#34d399' : (c <= 4 ? '#f59e0b' : '#f43f5e'));
+      ctx.fillRect(bx, by, barW - 4, bh);
+      if (c > 0) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(c, bx + (barW - 4) / 2, by - 4);
+      }
+      if (b % 4 === 0) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px monospace';
+        ctx.fillText('B' + b, bx + (barW - 4) / 2, chartY + chartH + 14);
+      }
+    }
+    ctx.textAlign = 'left';
+
+    // Bottom section: SM Resource Occupancy bars
+    const botY = 258;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('SM 并发资源上限对比 (Max = 64 Warps)', 24, botY);
+
+    const items = [
+      { name: '寄存器上限', val: Math.min(64, warpsByReg), raw: warpsByReg, col: '#38bdf8' },
+      { name: '共享内存上限', val: Math.min(64, warpsBySmem), raw: warpsBySmem, col: '#a78bfa' },
+      { name: '最终活跃 Warp', val: activeWarps, raw: activeWarps, col: '#14b8a6' },
+    ];
+    items.forEach((it, idx) => {
+      const y = botY + 22 + idx * 42;
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '12px sans-serif';
+      ctx.fillText(it.name, 24, y + 15);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(140, y, W - 240, 22);
+      ctx.fillStyle = it.col;
+      ctx.fillRect(140, y, ((W - 240) * it.val) / 64, 22);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(`${it.raw} Warps`, W - 90, y + 15);
+    });
+  }
+
+  // ==================== LAB 2: AXI4 ====================
+  function renderAXI() {
+    const width = +document.getElementById('s-width').value;
+    const freq = +document.getElementById('s-freq').value;
+    const blen = +document.getElementById('s-blen').value;
+    const rtt = +document.getElementById('s-rtt').value;
+    const out = +document.getElementById('s-out').value;
+
+    document.getElementById('v-width').textContent = width + ' bit';
+    document.getElementById('v-freq').textContent = freq + ' MHz';
+    document.getElementById('v-blen').textContent = blen;
+    document.getElementById('v-rtt').textContent = rtt;
+    document.getElementById('v-out').textContent = out;
+
+    const bytesPerBeat = width / 8;
+    const peakBW = (bytesPerBeat * freq) / 1000; // GB/s
+    const cyclePerWindow = Math.max(out * blen, rtt + blen);
+    // Steady state: out transactions emit out*blen beats in max(out*blen, rtt) cycles
+    const util = Math.min(1.0, (out * blen) / rtt);
+    const effBW = peakBW * util;
+    const minOut = Math.ceil(rtt / blen);
+
+    document.getElementById('k-peak').textContent = peakBW.toFixed(2) + ' GB/s';
+    const effEl = document.getElementById('k-eff');
+    effEl.textContent = effBW.toFixed(2) + ' GB/s';
+    effEl.className = 'v ' + (util >= 0.99 ? 'good' : util >= 0.6 ? 'warn' : 'bad');
+
+    const utilEl = document.getElementById('k-util');
+    utilEl.textContent = (util * 100).toFixed(1) + '%';
+    utilEl.className = 'v ' + (util >= 0.99 ? 'good' : util >= 0.6 ? 'warn' : 'bad');
+    document.getElementById('k-minout').textContent = minOut + ' 笔';
+
+    document.getElementById('n-axi').textContent =
+      `单笔突发传输 ${bytesPerBeat * blen} B，往返延迟 RTT = ${rtt} 拍。当前 Outstanding = ${out}，` +
+      (out >= minOut
+        ? `已满足 Outstanding ≥ ${minOut}，R 通道实现 100% 无气泡满带宽流水！`
+        : `低于临界值 ${minOut}，R 通道存在 ${((1 - util) * 100).toFixed(1)}% 流水线气泡，建议增大 Outstanding 或突发长度。`);
+
+    const cv = document.getElementById('cv-axi');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, W, H);
+
+    // Top: Timeline of AR and R channels over T cycles
+    const totalCycles = Math.max(80, rtt + out * blen + 16);
+    const x0 = 96, xW = W - 120;
+    const toX = c => x0 + (c / totalCycles) * xW;
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`AXI4 读地址 (AR) 与读数据 (R) 通道流水时间轴 (0 ~ ${totalCycles} 周期)`, 24, 28);
+
+    const arY = 58, rY = 112, rowH = 34;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText('AR 通道', 24, arY + 22);
+    ctx.fillText('R  通道', 24, rY + 22);
+
+    ctx.fillStyle = '#131d33';
+    ctx.fillRect(x0, arY, xW, rowH);
+    ctx.fillRect(x0, rY, xW, rowH);
+
+    const palette = ['#14b8a6', '#38bdf8', '#a78bfa', '#f59e0b', '#34d399', '#f472b6'];
+    // Simulate issuing transactions with Outstanding limit
+    const completions = [];
+    let nextAr = 0;
+    let rFreeAt = 0;
+    const txList = [];
+    for (let k = 0; k < 14; k++) {
+      let issueAt = nextAr;
+      if (completions.length >= out) {
+        completions.sort((a, b) => a - b);
+        const freed = completions.shift();
+        issueAt = Math.max(issueAt, freed);
+      }
+      const rStart = Math.max(issueAt + rtt, rFreeAt);
+      const rEnd = rStart + blen;
+      rFreeAt = rEnd;
+      completions.push(rEnd);
+      nextAr = issueAt + blen;
+      if (issueAt < totalCycles) {
+        txList.push({ id: k, ar: issueAt, rStart, rEnd });
+      }
+    }
+
+    txList.forEach(tx => {
+      const col = palette[tx.id % palette.length];
+      // AR pulse
+      const ax = toX(tx.ar);
+      const aw = Math.max(6, toX(tx.ar + 1.6) - ax);
+      ctx.fillStyle = col;
+      ctx.fillRect(ax, arY + 4, aw, rowH - 8);
+      ctx.fillStyle = '#042f2e';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText('ID' + (tx.id % 8), ax + 1, arY + 20);
+
+      // R burst block
+      if (tx.rStart < totalCycles) {
+        const rx = toX(tx.rStart);
+        const rw = Math.max(4, toX(Math.min(tx.rEnd, totalCycles)) - rx);
+        ctx.fillStyle = col;
+        ctx.fillRect(rx, rY + 4, rw - 1, rowH - 8);
+        if (rw > 24) {
+          ctx.fillStyle = '#042f2e';
+          ctx.font = 'bold 10px monospace';
+          ctx.fillText('R' + (tx.id % 8), rx + 4, rY + 21);
+        }
+      }
+    });
+
+    // Bottom: Throughput vs Outstanding curve
+    const gX = 64, gY = 200, gW = W - 96, gH = 180;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('有效带宽随 Outstanding 深度变化曲线 (当前工作点已高亮)', 24, gY - 12);
+
+    ctx.strokeStyle = '#334155';
+    ctx.strokeRect(gX, gY, gW, gH);
+
+    // Draw curve
+    ctx.beginPath();
+    for (let o = 1; o <= 16; o++) {
+      const u = Math.min(1, (o * blen) / rtt);
+      const px = gX + ((o - 1) / 15) * gW;
+      const py = gY + gH - u * (gH - 16) - 6;
+      if (o === 1) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+
+    // Highlight current point
+    const cx = gX + ((out - 1) / 15) * gW;
+    const cy = gY + gH - util * (gH - 16) - 6;
+    ctx.fillStyle = '#14b8a6';
+    ctx.beginPath(); ctx.arc(cx, cy, 6.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText(`Out=${out}, ${effBW.toFixed(1)} GB/s`, Math.min(cx + 10, W - 150), Math.max(cy - 8, gY + 18));
+
+    // Axis ticks
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px monospace';
+    for (let o = 1; o <= 16; o += 3) {
+      const px = gX + ((o - 1) / 15) * gW;
+      ctx.fillText('O=' + o, px - 10, gY + gH + 15);
+    }
+    ctx.fillText('100%', 24, gY + 14);
+    ctx.fillText('50%', 28, gY + gH / 2 + 4);
+    ctx.fillText('0%', 34, gY + gH - 2);
+  }
+
+  // ==================== LAB 3: POCV & IR-DROP ====================
+  function renderPOCV() {
+    const N = +document.getElementById('s-stages').value;
+    const sig = +document.getElementById('s-sigma').value;
+    const si = +document.getElementById('s-si').value;
+    const curr = +document.getElementById('s-curr').value;
+    const tsv = +document.getElementById('s-tsv').value;
+
+    document.getElementById('v-stages').textContent = N;
+    document.getElementById('v-sigma').textContent = sig.toFixed(1) + ' ps';
+    document.getElementById('v-si').textContent = si + ' ps';
+    document.getElementById('v-curr').textContent = curr + ' A';
+    document.getElementById('v-tsv').textContent = tsv;
+
+    const muStage = 45;
+    const muPath = N * muStage;
+    const ocv3s = N * 3 * sig;
+    const pocvSig = Math.sqrt(N) * sig;
+    const pocv3s = 3 * pocvSig;
+
+    // 3D-IC IR Drop: R_pkg (1.2 mOhm) + R_tsv (60 mOhm / tsv)
+    const rTotalmOhm = 1.2 + (60 / tsv);
+    const irDropmV = curr * rTotalmOhm;
+    const irPct = (irDropmV / 800) * 100; // Vdd = 800 mV
+    // Delay penalty from IR drop: ~1.8% delay increase per 1% voltage drop
+    const irDelayPs = muPath * (irPct * 0.018);
+
+    const tClock = 1000; // 1 GHz = 1000 ps
+    const tSetup = 40;
+    const totalPocvDelay = muPath + pocv3s + si + irDelayPs + tSetup;
+    const slack = tClock - totalPocvDelay;
+
+    document.getElementById('k-ocv').textContent = '+' + ocv3s.toFixed(0) + ' ps';
+    document.getElementById('k-pocv').textContent = '+' + pocv3s.toFixed(1) + ' ps';
+
+    const irEl = document.getElementById('k-ir');
+    irEl.textContent = irPct.toFixed(2) + '%';
+    irEl.className = 'v ' + (irPct <= 5 ? 'good' : irPct <= 8 ? 'warn' : 'bad');
+
+    const slEl = document.getElementById('k-slack');
+    slEl.textContent = (slack >= 0 ? '+' : '') + slack.toFixed(0) + ' ps';
+    slEl.className = 'v ' + (slack >= 40 ? 'good' : slack >= 0 ? 'warn' : 'bad');
+
+    document.getElementById('n-pocv').textContent =
+      `POCV 相比传统线性 OCV 节省了 ${(ocv3s - pocv3s).toFixed(1)} ps 虚假悲观量。` +
+      `当前 3D-IC 供电总阻 ${rTotalmOhm.toFixed(3)} mΩ，IR Drop = ${irDropmV.toFixed(1)} mV (${irPct.toFixed(2)}%)，引发约 +${irDelayPs.toFixed(1)} ps 延时恶化；` +
+      (slack >= 0 ? '1 GHz 签核 PASS。' : '1 GHz 签核 FAIL！请增加供电 TSV、减少级数或屏蔽串扰。');
+
+    const cv = document.getElementById('cv-pocv');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, W, H);
+
+    // Top: Gaussian PDF comparing POCV vs linear OCV
+    const pX = 48, pY = 44, pW = W - 80, pH = 175;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('路径延时高斯分布：POCV 统计 3σ_path vs 传统 OCV 线性叠加 3N·σ', 24, 26);
+
+    const minT = Math.max(0, muPath - ocv3s * 1.15);
+    const maxT = muPath + ocv3s * 1.25;
+    const toX = t => pX + ((t - minT) / (maxT - minT)) * pW;
+
+    ctx.strokeStyle = '#334155';
+    ctx.beginPath(); ctx.moveTo(pX, pY + pH); ctx.lineTo(pX + pW, pY + pH); ctx.stroke();
+
+    // Draw POCV Gaussian bell
+    ctx.beginPath();
+    for (let i = 0; i <= 200; i++) {
+      const t = minT + (i / 200) * (maxT - minT);
+      const z = (t - muPath) / pocvSig;
+      const y = pY + pH - Math.exp(-0.5 * z * z) * (pH - 20);
+      if (i === 0) ctx.moveTo(toX(t), y); else ctx.lineTo(toX(t), y);
+    }
+    ctx.strokeStyle = '#14b8a6';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.lineTo(pX + pW, pY + pH);
+    ctx.lineTo(pX, pY + pH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(20, 184, 166, 0.18)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+
+    // Vertical markers: mu, POCV +3sigma, OCV +3N*sigma
+    const markers = [
+      { t: muPath, label: `μ=${muPath}ps`, col: '#94a3b8' },
+      { t: muPath + pocv3s, label: `POCV +3σ=${(muPath + pocv3s).toFixed(0)}ps`, col: '#34d399' },
+      { t: muPath + ocv3s, label: `OCV 线性=${(muPath + ocv3s).toFixed(0)}ps`, col: '#f43f5e' },
+    ];
+    markers.forEach((m, idx) => {
+      const mx = toX(m.t);
+      ctx.strokeStyle = m.col;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(mx, pY + 8); ctx.lineTo(mx, pY + pH); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = m.col;
+      ctx.font = 'bold 11px monospace';
+      ctx.fillText(m.label, Math.min(mx + 4, W - 145), pY + 20 + idx * 18);
+    });
+
+    // Bottom: Stacked 1000 ps budget bar
+    const bY = 276, bH = 44;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('1 GHz (1,000 ps) 时序预算分解：标称 + POCV 3σ + SI 串扰 + IR-Drop 恶化 + Setup', 24, bY - 14);
+
+    const maxBar = Math.max(1200, totalPocvDelay + 80);
+    const segs = [
+      { name: '标称 μ', v: muPath, col: '#38bdf8' },
+      { name: 'POCV 3σ', v: pocv3s, col: '#14b8a6' },
+      { name: 'SI 串扰', v: si, col: '#a78bfa' },
+      { name: 'IR 延时', v: irDelayPs, col: '#f59e0b' },
+      { name: 'T_setup', v: tSetup, col: '#64748b' },
+    ];
+    let curX = pX;
+    segs.forEach((s, i) => {
+      const sw = (s.v / maxBar) * pW;
+      ctx.fillStyle = s.col;
+      ctx.fillRect(curX, bY, sw, bH);
+      if (sw > 46) {
+        ctx.fillStyle = '#042f2e';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(s.v.toFixed(0) + 'ps', curX + 4, bY + 26);
+      }
+      // Legend below
+      const lx = pX + i * 145;
+      ctx.fillStyle = s.col;
+      ctx.fillRect(lx, bY + bH + 18, 12, 12);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(`${s.name}: ${s.v.toFixed(0)}ps`, lx + 16, bY + bH + 28);
+      curX += sw;
+    });
+
+    // 1000 ps clock deadline line
+    const x1000 = pX + (1000 / maxBar) * pW;
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x1000, bY - 8); ctx.lineTo(x1000, bY + bH + 8); ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '#f43f5e';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText('T_clk = 1000 ps', x1000 - 44, bY - 12);
+  }
+
+  function renderAll() {
+    renderGPU();
+    renderAXI();
+    renderPOCV();
+  }
+
+  document.querySelectorAll('input').forEach(el => {
+    el.addEventListener('input', renderAll);
+    el.addEventListener('change', renderAll);
+  });
+  renderAll();
+})();
+</script>
+</body>
+</html>

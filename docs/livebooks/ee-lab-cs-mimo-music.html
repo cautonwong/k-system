@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>压缩感知、MIMO SVD 注水容量与 MUSIC 超分辨测向实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --acc:#38bdf8; --acc2:#34d399; --warn:#fbbf24; --err:#f87171; --purp:#a78bfa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1200px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .canvas-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media(max-width:720px){ .canvas-grid{ grid-template-columns:1fr; } }
+  canvas { width:100%; height:340px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:11px; }
+  .btn { padding:6px 11px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; transition:all .12s; }
+  .btn.active, .btn:hover { background:var(--acc2); color:#0f172a; border-color:var(--acc2); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <h1>压缩感知、MIMO SVD 注水容量与 MUSIC 超分辨测向实验室</h1>
+    <span class="badge">KP 324–330 · Wave 7 Zero-Dep Livebook</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="cs">1. 压缩感知 OMP 稀疏恢复 vs 亚奈奎斯特采样</button>
+    <button class="tab" data-tab="mimo">2. MIMO SVD 信道容量与注水功率分配</button>
+    <button class="tab" data-tab="music">3. MUSIC 超分辨 DOA 伪谱 vs 常规波束成形</button>
+  </div>
+
+  <!-- TAB 1: COMPRESSED SENSING -->
+  <div class="panel active" id="panel-cs">
+    <div class="card">
+      <div class="ctrl">
+        <label><span>频域稀疏度 K（非零频点数）</span><b id="cs-k-val">3</b></label>
+        <input id="cs-k" type="range" min="1" max="6" step="1" value="3" />
+      </div>
+      <div class="ctrl">
+        <label><span>随机观测点数 M（总长度 N = 64）</span><b id="cs-m-val">22</b></label>
+        <input id="cs-m" type="range" min="8" max="56" step="2" value="22" />
+      </div>
+      <div class="ctrl">
+        <label><span>观测噪声标准差 σ</span><b id="cs-n-val">0.03</b></label>
+        <input id="cs-n" type="range" min="0" max="0.25" step="0.01" value="0.03" />
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="cs-resample">重新随机采样 / 生成新稀疏源</button>
+      </div>
+      <div class="note">
+        <b>物理直觉 (KP 324)：</b>在 N = 64 长度网格上，常规均匀欠采样会产生与真峰等高的相干混叠伪峰；而仅取 M ≪ N 个随机时域样本并运行正交匹配追踪 (OMP)，只要满足 M ≥ C·K·ln(N/K) 与低相干/RIP 条件，即可高精度剥离混叠基底并重构真实稀疏频谱与时域波形。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">采样压缩比 M/N</div><div class="kpi-v" id="cs-kpi-ratio">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">OMP 重构 NMSE</div><div class="kpi-v" id="cs-kpi-nmse">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">重构 SNR (dB)</div><div class="kpi-v" id="cs-kpi-snr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">经验下界 2K·ln(N/K)</div><div class="kpi-v" id="cs-kpi-bound">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cv-cs-time" width="440" height="340"></canvas>
+        <canvas id="cv-cs-freq" width="440" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>真实信号 / 真实频谱</span>
+        <span><i class="dot" style="background:#34d399"></i>OMP 稀疏重构结果</span>
+        <span><i class="dot" style="background:#fbbf24"></i>随机观测采样点 (M 个)</span>
+        <span><i class="dot" style="background:#f87171"></i>直接零填充欠采样伪谱</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: MIMO SVD WATER-FILLING -->
+  <div class="panel" id="panel-mimo">
+    <div class="card">
+      <div class="ctrl">
+        <label><span>空间流数 / 天线秩 r = min(N_t, N_r)</span><b id="mimo-r-val">4</b></label>
+        <input id="mimo-r" type="range" min="2" max="6" step="1" value="4" />
+      </div>
+      <div class="ctrl">
+        <label><span>总发射信噪比 SNR (dB)</span><b id="mimo-snr-val">10 dB</b></label>
+        <input id="mimo-snr" type="range" min="-5" max="30" step="1" value="10" />
+      </div>
+      <div class="ctrl">
+        <label><span>天线空间相关性 ρ（越大奇异值越倾斜）</span><b id="mimo-rho-val">0.65</b></label>
+        <input id="mimo-rho" type="range" min="0" max="0.95" step="0.05" value="0.65" />
+      </div>
+      <div class="note">
+        <b>注水定理 (KP 325)：</b>经 H = U·Σ·Vᴴ 解耦后，各特征子信道等效噪底为 σ_n² / σ_i²。向凹凸不平的“容器底”注入总功率 P_tot，最优功率 P_i = max(0, μ − σ_n²/σ_i²) 会优先灌入强特征模态、舍弃极弱病态模态；低 SNR 或强相关时显著优于等功率分配。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">注水容量 C_WF</div><div class="kpi-v" id="mimo-kpi-wf">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">等功率容量 C_EQ</div><div class="kpi-v" id="mimo-kpi-eq">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">注水增益 ΔC</div><div class="kpi-v" id="mimo-kpi-gain">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">激活子信道 / 水位 μ</div><div class="kpi-v" id="mimo-kpi-mu">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cv-mimo-wf" width="440" height="340"></canvas>
+        <canvas id="cv-mimo-cap" width="440" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#475569"></i>等效噪底 1/σ_i²</span>
+        <span><i class="dot" style="background:#38bdf8"></i>注水分配功率 P_i</span>
+        <span><i class="dot" style="background:#fbbf24"></i>注水水位线 μ</span>
+        <span><i class="dot" style="background:#34d399"></i>MIMO 注水容量</span>
+        <span><i class="dot" style="background:#a78bfa"></i>MIMO 等功率容量</span>
+        <span><i class="dot" style="background:#f87171"></i>SISO 基准容量</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: MUSIC SUPER-RESOLUTION -->
+  <div class="panel" id="panel-music">
+    <div class="card">
+      <div class="ctrl">
+        <label><span>半波长 ULA 阵元数 M</span><b id="mu-m-val">8</b></label>
+        <input id="mu-m" type="range" min="4" max="16" step="1" value="8" />
+      </div>
+      <div class="ctrl">
+        <label><span>信源 1 来波角 θ₁</span><b id="mu-t1-val">-6°</b></label>
+        <input id="mu-t1" type="range" min="-60" max="60" step="1" value="-6" />
+      </div>
+      <div class="ctrl">
+        <label><span>信源 2 来波角 θ₂</span><b id="mu-t2-val">6°</b></label>
+        <input id="mu-t2" type="range" min="-60" max="60" step="1" value="6" />
+      </div>
+      <div class="ctrl">
+        <label><span>输入信噪比 SNR (dB)</span><b id="mu-snr-val">12 dB</b></label>
+        <input id="mu-snr" type="range" min="-5" max="30" step="1" value="12" />
+      </div>
+      <div class="ctrl">
+        <label><span>快拍数 L (Snapshots)</span><b id="mu-l-val">80</b></label>
+        <input id="mu-l" type="range" min="15" max="300" step="5" value="80" />
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="mu-reseed">重新采样快拍噪声</button>
+      </div>
+      <div class="note">
+        <b>超分辨机理 (KP 327)：</b>试着把 |θ₁ − θ₂| 拖入瑞利波束宽度 Δθ ≈ 115°/M 以内！常规延迟求和波束成形 (CBF) 的两个主瓣会融合成单峰无法分辨；而 MUSIC 将协方差矩阵分解为正交的信号子空间与噪声子空间，在真实来波角处仍能拉出尖锐分立的超分辨双峰。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">瑞利极限 Δθ_R</div><div class="kpi-v" id="mu-kpi-ray">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前双源夹角 Δθ</div><div class="kpi-v" id="mu-kpi-sep">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">单源 √CRLB 下界</div><div class="kpi-v" id="mu-kpi-crlb">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">状态判别</div><div class="kpi-v" id="mu-kpi-stat">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cv-mu-spec" width="440" height="340"></canvas>
+        <canvas id="cv-mu-eig" width="440" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#34d399"></i>MUSIC 超分辨伪谱 (dB)</span>
+        <span><i class="dot" style="background:#38bdf8"></i>常规波束成形 CBF (dB)</span>
+        <span><i class="dot" style="background:#fbbf24"></i>真实来波方向 θ₁, θ₂</span>
+        <span><i class="dot" style="background:#a78bfa"></i>信号子空间特征值 (K=2)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const tabs = document.querySelectorAll('.tab');
+  const panels = document.querySelectorAll('.panel');
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabs.forEach(b => b.classList.remove('active'));
+      panels.forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+      if (btn.dataset.tab === 'cs') renderCS();
+      if (btn.dataset.tab === 'mimo') renderMIMO();
+      if (btn.dataset.tab === 'music') renderMUSIC();
+    });
+  });
+
+  function mulberry32(a) {
+    return function() {
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randn(rng) {
+    let u = 1 - rng(), v = 1 - rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  function clearCanvas(ctx, w, h, title) {
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 5; i++) {
+      let y = 34 + (h - 62) * i / 5;
+      ctx.beginPath(); ctx.moveTo(42, y); ctx.lineTo(w - 14, y); ctx.stroke();
+    }
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 12px -apple-system,sans-serif';
+    ctx.fillText(title, 14, 20);
+  }
+
+  // TAB 1: COMPRESSED SENSING (DCT-II Dictionary + Real OMP Solver)
+  const N_CS = 64;
+  let csSeed = 42;
+  const DCT = Array.from({length: N_CS}, (_, n) =>
+    Array.from({length: N_CS}, (_, k) => {
+      const scale = k === 0 ? Math.sqrt(1 / N_CS) : Math.sqrt(2 / N_CS);
+      return scale * Math.cos(Math.PI * (n + 0.5) * k / N_CS);
+    })
+  );
+
+  function solveLinear(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => row.concat([b[i]]));
+    for (let i = 0; i < n; i++) {
+      let maxRow = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[maxRow][i])) maxRow = r;
+      [M[i], M[maxRow]] = [M[maxRow], M[i]];
+      const piv = Math.abs(M[i][i]) < 1e-12 ? 1e-12 : M[i][i];
+      for (let c = i; c <= n; c++) M[i][c] /= piv;
+      for (let r = 0; r < n; r++) {
+        if (r === i) continue;
+        const f = M[r][i];
+        for (let c = i; c <= n; c++) M[r][c] -= f * M[i][c];
+      }
+    }
+    return M.map(row => row[n]);
+  }
+
+  function runOMP(PhiPsi, y, K) {
+    const M = PhiPsi.length, N = PhiPsi[0].length;
+    const colNorms = Array.from({length: N}, (_, j) => {
+      let s = 0;
+      for (let i = 0; i < M; i++) s += PhiPsi[i][j] * PhiPsi[i][j];
+      return Math.sqrt(s) || 1;
+    });
+    let r = y.slice();
+    const supp = [];
+    let xSupp = [];
+    for (let iter = 0; iter < K; iter++) {
+      let bestJ = -1, bestCorr = -1;
+      for (let j = 0; j < N; j++) {
+        if (supp.includes(j)) continue;
+        let dot = 0;
+        for (let i = 0; i < M; i++) dot += PhiPsi[i][j] * r[i];
+        const score = Math.abs(dot) / colNorms[j];
+        if (score > bestCorr) { bestCorr = score; bestJ = j; }
+      }
+      if (bestJ < 0) break;
+      supp.push(bestJ);
+      const k = supp.length;
+      const G = Array.from({length: k}, () => Array(k).fill(0));
+      const rhs = Array(k).fill(0);
+      for (let a = 0; a < k; a++) {
+        const ca = supp[a];
+        for (let i = 0; i < M; i++) rhs[a] += PhiPsi[i][ca] * y[i];
+        for (let b = 0; b < k; b++) {
+          const cb = supp[b];
+          let s = 0;
+          for (let i = 0; i < M; i++) s += PhiPsi[i][ca] * PhiPsi[i][cb];
+          G[a][b] = s + (a === b ? 1e-9 : 0);
+        }
+      }
+      xSupp = solveLinear(G, rhs);
+      r = y.slice();
+      for (let i = 0; i < M; i++) {
+        let pred = 0;
+        for (let a = 0; a < k; a++) pred += PhiPsi[i][supp[a]] * xSupp[a];
+        r[i] -= pred;
+      }
+    }
+    const sHat = Array(N).fill(0);
+    for (let a = 0; a < supp.length; a++) sHat[supp[a]] = xSupp[a];
+    return sHat;
+  }
+
+  function renderCS() {
+    const K = +document.getElementById('cs-k').value;
+    const M = +document.getElementById('cs-m').value;
+    const sigma = +document.getElementById('cs-n').value;
+    document.getElementById('cs-k-val').textContent = K;
+    document.getElementById('cs-m-val').textContent = M;
+    document.getElementById('cs-n-val').textContent = sigma.toFixed(2);
+
+    const rng = mulberry32(csSeed);
+    const sTrue = Array(N_CS).fill(0);
+    const chosenFreqs = [];
+    while (chosenFreqs.length < K) {
+      const f = 2 + Math.floor(rng() * (N_CS - 6));
+      if (!chosenFreqs.includes(f)) {
+        chosenFreqs.push(f);
+        const amp = (0.7 + 0.9 * rng()) * (rng() > 0.5 ? 1 : -1);
+        sTrue[f] = amp;
+      }
+    }
+    const xTrue = Array(N_CS).fill(0);
+    for (let n = 0; n < N_CS; n++) {
+      let sum = 0;
+      for (let k = 0; k < N_CS; k++) if (sTrue[k]) sum += DCT[n][k] * sTrue[k];
+      xTrue[n] = sum;
+    }
+    const pool = Array.from({length: N_CS}, (_, i) => i);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const idx = pool.slice(0, M).sort((a, b) => a - b);
+    const y = idx.map(i => xTrue[i] + sigma * randn(rng));
+    const PhiPsi = idx.map(i => DCT[i]);
+
+    const sHat = runOMP(PhiPsi, y, K);
+    const xHat = Array(N_CS).fill(0);
+    for (let n = 0; n < N_CS; n++) {
+      let sum = 0;
+      for (let k = 0; k < N_CS; k++) if (sHat[k]) sum += DCT[n][k] * sHat[k];
+      xHat[n] = sum;
+    }
+    const xZero = Array(N_CS).fill(0);
+    idx.forEach((pos, m) => xZero[pos] = y[m] * (N_CS / M));
+    const sAlias = Array(N_CS).fill(0);
+    for (let k = 0; k < N_CS; k++) {
+      let sum = 0;
+      for (let n = 0; n < N_CS; n++) sum += DCT[n][k] * xZero[n];
+      sAlias[k] = sum;
+    }
+
+    let err2 = 0, sig2 = 0;
+    for (let n = 0; n < N_CS; n++) {
+      err2 += (xTrue[n] - xHat[n]) ** 2;
+      sig2 += xTrue[n] ** 2;
+    }
+    const nmse = err2 / (sig2 || 1e-12);
+    const snrDb = -10 * Math.log10(Math.max(nmse, 1e-7));
+    const bound = Math.ceil(2 * K * Math.log(N_CS / K));
+    document.getElementById('cs-kpi-ratio').textContent = (100 * M / N_CS).toFixed(1) + '%';
+    document.getElementById('cs-kpi-nmse').textContent = nmse < 0.001 ? nmse.toExponential(1) : nmse.toFixed(4);
+    document.getElementById('cs-kpi-snr').textContent = snrDb.toFixed(1) + ' dB';
+    document.getElementById('cs-kpi-bound').textContent = 'M ≥ ' + bound;
+
+    const c1 = document.getElementById('cv-cs-time'), g1 = c1.getContext('2d');
+    const W = c1.width, H = c1.height;
+    clearCanvas(g1, W, H, '时域波形：真实信号 vs OMP 稀疏重构与随机观测点');
+    const maxA = Math.max(0.5, ...xTrue.map(Math.abs), ...xHat.map(Math.abs)) * 1.15;
+    const tx = i => 42 + (W - 56) * i / (N_CS - 1);
+    const ty = v => 34 + (H - 62) * (0.5 - v / (2 * maxA));
+    g1.strokeStyle = '#334155'; g1.beginPath(); g1.moveTo(42, ty(0)); g1.lineTo(W - 14, ty(0)); g1.stroke();
+    g1.strokeStyle = '#38bdf8'; g1.lineWidth = 2; g1.beginPath();
+    xTrue.forEach((v, i) => i ? g1.lineTo(tx(i), ty(v)) : g1.moveTo(tx(i), ty(v)));
+    g1.stroke();
+    g1.strokeStyle = '#34d399'; g1.lineWidth = 1.8; g1.setLineDash([5, 3]); g1.beginPath();
+    xHat.forEach((v, i) => i ? g1.lineTo(tx(i), ty(v)) : g1.moveTo(tx(i), ty(v)));
+    g1.stroke(); g1.setLineDash([]);
+    g1.fillStyle = '#fbbf24';
+    idx.forEach((pos, m) => {
+      g1.beginPath(); g1.arc(tx(pos), ty(y[m]), 3.3, 0, Math.PI * 2); g1.fill();
+    });
+
+    const c2 = document.getElementById('cv-cs-freq'), g2 = c2.getContext('2d');
+    clearCanvas(g2, W, H, '变换域 (DCT) 稀疏谱：OMP 重构 vs 零填充混叠基底');
+    const maxF = Math.max(0.5, ...sTrue.map(Math.abs), ...sHat.map(Math.abs), ...sAlias.map(Math.abs)) * 1.12;
+    const baseY = H - 28;
+    const fy = v => baseY - (H - 64) * Math.min(Math.abs(v) / maxF, 1);
+    g2.strokeStyle = '#334155'; g2.beginPath(); g2.moveTo(42, baseY); g2.lineTo(W - 14, baseY); g2.stroke();
+    g2.strokeStyle = 'rgba(248,113,113,0.65)'; g2.lineWidth = 1.3; g2.beginPath();
+    sAlias.forEach((v, k) => k ? g2.lineTo(tx(k), fy(v)) : g2.moveTo(tx(k), fy(v)));
+    g2.stroke();
+    for (let k = 0; k < N_CS; k++) {
+      if (Math.abs(sTrue[k]) > 1e-4) {
+        g2.strokeStyle = '#38bdf8'; g2.lineWidth = 3;
+        g2.beginPath(); g2.moveTo(tx(k), baseY); g2.lineTo(tx(k), fy(sTrue[k])); g2.stroke();
+      }
+      if (Math.abs(sHat[k]) > 1e-4) {
+        g2.fillStyle = '#34d399';
+        g2.beginPath(); g2.arc(tx(k), fy(sHat[k]), 4.2, 0, Math.PI * 2); g2.fill();
+      }
+    }
+  }
+
+  // TAB 2: MIMO SVD CHANNEL CAPACITY & WATER-FILLING
+  function getSingularValues(r, rho) {
+    const raw = Array.from({length: r}, (_, i) => Math.pow(1 - 0.88 * rho, i));
+    const s2 = raw.reduce((a, b) => a + b, 0);
+    return raw.map(v => Math.sqrt(v * (r * r) / s2));
+  }
+
+  function waterFill(sigmas, Ptot) {
+    const r = sigmas.length;
+    const invG = sigmas.map(s => 1 / (s * s));
+    let active = r, mu = 0;
+    while (active > 0) {
+      let sumInv = 0;
+      for (let i = 0; i < active; i++) sumInv += invG[i];
+      mu = (Ptot + sumInv) / active;
+      if (mu > invG[active - 1]) break;
+      active--;
+    }
+    const P = invG.map((v, i) => i < active ? Math.max(0, mu - v) : 0);
+    const Cwf = P.reduce((acc, p, i) => acc + Math.log2(1 + p * sigmas[i] * sigmas[i]), 0);
+    const Ceq = sigmas.reduce((acc, s) => acc + Math.log2(1 + (Ptot / r) * s * s), 0);
+    return {P, mu, active, Cwf, Ceq, invG};
+  }
+
+  function renderMIMO() {
+    const r = +document.getElementById('mimo-r').value;
+    const snrDb = +document.getElementById('mimo-snr').value;
+    const rho = +document.getElementById('mimo-rho').value;
+    document.getElementById('mimo-r-val').textContent = r + ' × ' + r;
+    document.getElementById('mimo-snr-val').textContent = snrDb + ' dB';
+    document.getElementById('mimo-rho-val').textContent = rho.toFixed(2);
+
+    const Ptot = Math.pow(10, snrDb / 10);
+    const sigmas = getSingularValues(r, rho);
+    const wf = waterFill(sigmas, Ptot);
+
+    document.getElementById('mimo-kpi-wf').textContent = wf.Cwf.toFixed(2) + ' bps/Hz';
+    document.getElementById('mimo-kpi-eq').textContent = wf.Ceq.toFixed(2) + ' bps/Hz';
+    document.getElementById('mimo-kpi-gain').textContent = '+' + (wf.Cwf - wf.Ceq).toFixed(2) + ' bps/Hz';
+    document.getElementById('mimo-kpi-mu').textContent = wf.active + '/' + r + ' · μ=' + wf.mu.toFixed(2);
+
+    const c1 = document.getElementById('cv-mimo-wf'), g1 = c1.getContext('2d');
+    const W = c1.width, H = c1.height;
+    clearCanvas(g1, W, H, 'SVD 特征子信道注水容器 (等效噪底 1/σᵢ² + 分配功率 Pᵢ)');
+    const maxY = Math.max(wf.mu * 1.28, Math.min(wf.invG[r - 1] * 1.1, wf.mu * 2.4), 1.5);
+    const baseY = H - 34, topY = 36, plotH = baseY - topY;
+    const barW = (W - 70) / r - 12;
+    const yMap = v => baseY - plotH * Math.min(v / maxY, 1);
+
+    for (let i = 0; i < r; i++) {
+      const x = 46 + i * (barW + 12);
+      const floorY = yMap(wf.invG[i]);
+      const topBarY = yMap(wf.invG[i] + wf.P[i]);
+      g1.fillStyle = '#475569';
+      g1.fillRect(x, floorY, barW, baseY - floorY);
+      if (wf.P[i] > 1e-6) {
+        g1.fillStyle = 'rgba(56,189,248,0.85)';
+        g1.fillRect(x, topBarY, barW, floorY - topBarY);
+      }
+      g1.fillStyle = '#cbd5e1'; g1.font = '11px ui-monospace,monospace';
+      g1.fillText('σ' + (i + 1) + '=' + sigmas[i].toFixed(1), x + 2, baseY + 14);
+      g1.fillStyle = '#f8fafc';
+      g1.fillText('P=' + wf.P[i].toFixed(2), x + 2, Math.max(topY + 12, topBarY - 5));
+    }
+    const muY = yMap(wf.mu);
+    g1.strokeStyle = '#fbbf24'; g1.lineWidth = 2; g1.setLineDash([6, 4]);
+    g1.beginPath(); g1.moveTo(40, muY); g1.lineTo(W - 14, muY); g1.stroke();
+    g1.setLineDash([]);
+    g1.fillStyle = '#fbbf24'; g1.font = 'bold 11px ui-monospace,monospace';
+    g1.fillText('水位 μ = ' + wf.mu.toFixed(2), W - 115, muY - 6);
+
+    const c2 = document.getElementById('cv-mimo-cap'), g2 = c2.getContext('2d');
+    clearCanvas(g2, W, H, '遍历容量对比曲线：MIMO 注水 vs MIMO 等功率 vs SISO');
+    const snrs = [];
+    for (let s = -5; s <= 30; s += 1) snrs.push(s);
+    const cWF = snrs.map(s => waterFill(sigmas, Math.pow(10, s / 10)).Cwf);
+    const cEQ = snrs.map(s => waterFill(sigmas, Math.pow(10, s / 10)).Ceq);
+    const cSI = snrs.map(s => Math.log2(1 + Math.pow(10, s / 10)));
+    const maxC = Math.max(10, cWF[cWF.length - 1] * 1.08);
+    const sx = s => 42 + (W - 58) * (s + 5) / 35;
+    const sy = c => baseY - plotH * (c / maxC);
+
+    function drawLine(arr, color, dash) {
+      g2.strokeStyle = color; g2.lineWidth = 2.2; g2.setLineDash(dash || []);
+      g2.beginPath();
+      arr.forEach((v, i) => i ? g2.lineTo(sx(snrs[i]), sy(v)) : g2.moveTo(sx(snrs[i]), sy(v)));
+      g2.stroke(); g2.setLineDash([]);
+    }
+    drawLine(cWF, '#34d399');
+    drawLine(cEQ, '#a78bfa', [5, 3]);
+    drawLine(cSI, '#f87171', [3, 3]);
+    const curX = sx(snrDb);
+    g2.strokeStyle = '#fbbf24'; g2.lineWidth = 1.4;
+    g2.beginPath(); g2.moveTo(curX, topY); g2.lineTo(curX, baseY); g2.stroke();
+    g2.fillStyle = '#34d399';
+    g2.beginPath(); g2.arc(curX, sy(wf.Cwf), 4.5, 0, Math.PI * 2); g2.fill();
+    g2.fillStyle = '#94a3b8'; g2.font = '11px ui-monospace,monospace';
+    g2.fillText('-5 dB', 42, baseY + 14); g2.fillText('15 dB', sx(15) - 14, baseY + 14); g2.fillText('30 dB', W - 46, baseY + 14);
+  }
+
+  // TAB 3: MUSIC SUPER-RESOLUTION vs CBF
+  let musicSeed = 108;
+
+  function hermitianEigen(Re, Im) {
+    const M = Re.length, N = 2 * M;
+    const S = Array.from({length: N}, () => Array(N).fill(0));
+    for (let i = 0; i < M; i++) {
+      for (let j = 0; j < M; j++) {
+        S[i][j] = Re[i][j];
+        S[i + M][j + M] = Re[i][j];
+        S[i][j + M] = -Im[i][j];
+        S[i + M][j] = Im[i][j];
+      }
+    }
+    const V = Array.from({length: N}, (_, i) => Array.from({length: N}, (_, j) => i === j ? 1 : 0));
+    for (let sweep = 0; sweep < 45; sweep++) {
+      let offNorm = 0;
+      for (let p = 0; p < N - 1; p++) {
+        for (let q = p + 1; q < N; q++) {
+          const apq = S[p][q];
+          offNorm += apq * apq;
+          if (Math.abs(apq) < 1e-11) continue;
+          const tau = (S[q][q] - S[p][p]) / (2 * apq);
+          const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+          const c = 1 / Math.sqrt(1 + t * t), s = t * c;
+          const app = S[p][p], aqq = S[q][q];
+          S[p][p] = app - t * apq;
+          S[q][q] = aqq + t * apq;
+          S[p][q] = S[q][p] = 0;
+          for (let r = 0; r < N; r++) {
+            if (r !== p && r !== q) {
+              const arp = S[r][p], arq = S[r][q];
+              S[r][p] = S[p][r] = c * arp - s * arq;
+              S[r][q] = S[q][r] = s * arp + c * arq;
+            }
+            const vrp = V[r][p], vrq = V[r][q];
+            V[r][p] = c * vrp - s * vrq;
+            V[r][q] = s * vrp + c * vrq;
+          }
+        }
+      }
+      if (offNorm < 1e-14) break;
+    }
+    const pairs = Array.from({length: N}, (_, i) => ({
+      val: S[i][i],
+      re: V.slice(0, M).map(row => row[i]),
+      im: V.slice(M, N).map(row => row[i]),
+    })).sort((a, b) => b.val - a.val);
+
+    const uniq = [];
+    for (let i = 0; i < pairs.length && uniq.length < M; i++) {
+      let re = pairs[i].re.slice(), im = pairs[i].im.slice();
+      for (const u of uniq) {
+        let dr = 0, di = 0;
+        for (let m = 0; m < M; m++) {
+          dr += u.re[m] * re[m] + u.im[m] * im[m];
+          di += u.re[m] * im[m] - u.im[m] * re[m];
+        }
+        for (let m = 0; m < M; m++) {
+          re[m] -= dr * u.re[m] - di * u.im[m];
+          im[m] -= dr * u.im[m] + di * u.re[m];
+        }
+      }
+      let norm = 0;
+      for (let m = 0; m < M; m++) norm += re[m] * re[m] + im[m] * im[m];
+      norm = Math.sqrt(norm);
+      if (norm > 0.2) {
+        for (let m = 0; m < M; m++) { re[m] /= norm; im[m] /= norm; }
+        uniq.push({val: Math.max(pairs[i].val, 1e-9), re, im});
+      }
+    }
+    return uniq;
+  }
+
+  function renderMUSIC() {
+    const M = +document.getElementById('mu-m').value;
+    const t1 = +document.getElementById('mu-t1').value;
+    const t2 = +document.getElementById('mu-t2').value;
+    const snrDb = +document.getElementById('mu-snr').value;
+    const L = +document.getElementById('mu-l').value;
+    document.getElementById('mu-m-val').textContent = M;
+    document.getElementById('mu-t1-val').textContent = t1 + '°';
+    document.getElementById('mu-t2-val').textContent = t2 + '°';
+    document.getElementById('mu-snr-val').textContent = snrDb + ' dB';
+    document.getElementById('mu-l-val').textContent = L;
+
+    const snrLin = Math.pow(10, snrDb / 10);
+    const noiseStd = Math.sqrt(1 / (2 * snrLin));
+    const rng = mulberry32(musicSeed);
+    const thetas = [t1 * Math.PI / 180, t2 * Math.PI / 180];
+    const K = 2;
+
+    const Re = Array.from({length: M}, () => Array(M).fill(0));
+    const Im = Array.from({length: M}, () => Array(M).fill(0));
+    for (let l = 0; l < L; l++) {
+      const sRe = [randn(rng) * Math.SQRT1_2, randn(rng) * Math.SQRT1_2];
+      const sIm = [randn(rng) * Math.SQRT1_2, randn(rng) * Math.SQRT1_2];
+      const xRe = Array(M).fill(0), xIm = Array(M).fill(0);
+      for (let m = 0; m < M; m++) {
+        let r = noiseStd * randn(rng), im = noiseStd * randn(rng);
+        for (let k = 0; k < K; k++) {
+          const phi = Math.PI * m * Math.sin(thetas[k]);
+          const cp = Math.cos(phi), sp = Math.sin(phi);
+          r += cp * sRe[k] - sp * sIm[k];
+          im += cp * sIm[k] + sp * sRe[k];
+        }
+        xRe[m] = r; xIm[m] = im;
+      }
+      for (let i = 0; i < M; i++) {
+        for (let j = 0; j < M; j++) {
+          Re[i][j] += (xRe[i] * xRe[j] + xIm[i] * xIm[j]) / L;
+          Im[i][j] += (xIm[i] * xRe[j] - xRe[i] * xIm[j]) / L;
+        }
+      }
+    }
+
+    const eig = hermitianEigen(Re, Im);
+    const Un = eig.slice(K);
+
+    const grid = [];
+    for (let deg = -75; deg <= 75; deg += 0.5) grid.push(deg);
+    const pMusic = [], pCbf = [];
+    for (const deg of grid) {
+      const rad = deg * Math.PI / 180;
+      const aRe = Array.from({length: M}, (_, m) => Math.cos(Math.PI * m * Math.sin(rad)));
+      const aIm = Array.from({length: M}, (_, m) => Math.sin(Math.PI * m * Math.sin(rad)));
+      let den = 0;
+      for (const u of Un) {
+        let dr = 0, di = 0;
+        for (let m = 0; m < M; m++) {
+          dr += aRe[m] * u.re[m] + aIm[m] * u.im[m];
+          di += aRe[m] * u.im[m] - aIm[m] * u.re[m];
+        }
+        den += dr * dr + di * di;
+      }
+      pMusic.push(1 / Math.max(den, 1e-7));
+      let cbf = 0;
+      for (let i = 0; i < M; i++) {
+        let rr = 0, ri = 0;
+        for (let j = 0; j < M; j++) {
+          rr += Re[i][j] * aRe[j] - Im[i][j] * aIm[j];
+          ri += Re[i][j] * aIm[j] + Im[i][j] * aRe[j];
+        }
+        cbf += aRe[i] * rr + aIm[i] * ri;
+      }
+      pCbf.push(Math.max(cbf / (M * M), 1e-7));
+    }
+
+    const maxM = Math.max(...pMusic), maxC = Math.max(...pCbf);
+    const dBMusic = pMusic.map(v => Math.max(-40, 10 * Math.log10(v / maxM)));
+    const dBCbf = pCbf.map(v => Math.max(-40, 10 * Math.log10(v / maxC)));
+
+    const rayleigh = 2 / M * (180 / Math.PI);
+    const sep = Math.abs(t1 - t2);
+    const cosMid = Math.cos(((t1 + t2) / 2) * Math.PI / 180);
+    const crlbRad = Math.sqrt(6 / (L * snrLin * M * (M * M - 1) * Math.PI * Math.PI * Math.max(cosMid * cosMid, 0.05)));
+    const crlbDeg = crlbRad * 180 / Math.PI;
+    document.getElementById('mu-kpi-ray').textContent = rayleigh.toFixed(1) + '°';
+    document.getElementById('mu-kpi-sep').textContent = sep.toFixed(1) + '°';
+    document.getElementById('mu-kpi-crlb').textContent = crlbDeg.toFixed(2) + '°';
+    document.getElementById('mu-kpi-stat').textContent = sep < rayleigh ? '超分辨区 (Δθ < Δθ_R)' : '常规可分辨区';
+
+    const c1 = document.getElementById('cv-mu-spec'), g1 = c1.getContext('2d');
+    const W = c1.width, H = c1.height;
+    clearCanvas(g1, W, H, '空间谱对比：MUSIC 超分辨伪谱 vs 常规波束成形 CBF (dB)');
+    const baseY = H - 30, topY = 36, plotH = baseY - topY;
+    const gx = deg => 42 + (W - 56) * (deg + 75) / 150;
+    const gy = db => topY + plotH * (-db / 40);
+
+    g1.strokeStyle = 'rgba(251,191,36,0.75)'; g1.lineWidth = 1.5; g1.setLineDash([4, 3]);
+    [t1, t2].forEach(ang => {
+      g1.beginPath(); g1.moveTo(gx(ang), topY); g1.lineTo(gx(ang), baseY); g1.stroke();
+    });
+    g1.setLineDash([]);
+    g1.strokeStyle = '#38bdf8'; g1.lineWidth = 1.8; g1.beginPath();
+    dBCbf.forEach((v, i) => i ? g1.lineTo(gx(grid[i]), gy(v)) : g1.moveTo(gx(grid[i]), gy(v)));
+    g1.stroke();
+    g1.strokeStyle = '#34d399'; g1.lineWidth = 2.2; g1.beginPath();
+    dBMusic.forEach((v, i) => i ? g1.lineTo(gx(grid[i]), gy(v)) : g1.moveTo(gx(grid[i]), gy(v)));
+    g1.stroke();
+    g1.fillStyle = '#94a3b8'; g1.font = '11px ui-monospace,monospace';
+    g1.fillText('-75°', 38, baseY + 14); g1.fillText('0°', gx(0) - 6, baseY + 14); g1.fillText('+75°', W - 40, baseY + 14);
+    g1.fillText('0 dB', 6, topY + 4); g1.fillText('-40', 10, baseY);
+
+    const c2 = document.getElementById('cv-mu-eig'), g2 = c2.getContext('2d');
+    clearCanvas(g2, W, H, '协方差矩阵 R_x 特征值分布：信号子空间 (K=2) vs 噪声平台');
+    const maxEig = Math.max(...eig.map(e => e.val), 0.1) * 1.12;
+    const bw = (W - 72) / M - 6;
+    for (let i = 0; i < M; i++) {
+      const x = 46 + i * (bw + 6);
+      const bh = plotH * (eig[i].val / maxEig);
+      g2.fillStyle = i < K ? '#a78bfa' : '#475569';
+      g2.fillRect(x, baseY - bh, bw, bh);
+      g2.fillStyle = '#cbd5e1'; g2.font = '10px ui-monospace,monospace';
+      g2.fillText('λ' + (i + 1), x + 2, baseY + 14);
+    }
+    const noiseFloorY = baseY - plotH * ((1 / snrLin) / maxEig);
+    if (noiseFloorY > topY && noiseFloorY < baseY) {
+      g2.strokeStyle = '#f87171'; g2.lineWidth = 1.6; g2.setLineDash([5, 3]);
+      g2.beginPath(); g2.moveTo(42, noiseFloorY); g2.lineTo(W - 14, noiseFloorY); g2.stroke();
+      g2.setLineDash([]);
+      g2.fillStyle = '#f87171'; g2.font = '11px ui-monospace,monospace';
+      g2.fillText('理论噪底 σ²', W - 96, noiseFloorY - 5);
+    }
+  }
+
+  ['cs-k', 'cs-m', 'cs-n'].forEach(id => document.getElementById(id).addEventListener('input', renderCS));
+  document.getElementById('cs-resample').addEventListener('click', () => { csSeed += 17; renderCS(); });
+  ['mimo-r', 'mimo-snr', 'mimo-rho'].forEach(id => document.getElementById(id).addEventListener('input', renderMIMO));
+  ['mu-m', 'mu-t1', 'mu-t2', 'mu-snr', 'mu-l'].forEach(id => document.getElementById(id).addEventListener('input', renderMUSIC));
+  document.getElementById('mu-reseed').addEventListener('click', () => { musicSeed += 29; renderMUSIC(); });
+
+  renderCS();
+})();
+</script>
+</body>
+</html>

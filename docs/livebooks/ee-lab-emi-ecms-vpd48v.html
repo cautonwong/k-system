@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>k-system · EMI 滤波 / 混动 ECMS / AI 48V 垂直供电 Livebook 实验室</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#f43f5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"JetBrains Mono", ui-monospace, Menlo, monospace; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--border); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+  header h1 { margin:0; font-size:17px; color:var(--accent); }
+  header p { margin:4px 0 0; font-size:12px; color:var(--muted); }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; padding:14px 24px 0; }
+  .tab { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:8px 14px; cursor:pointer; font:inherit; font-size:13px; }
+  .tab.active { background:#0284c7; color:#fff; border-color:#38bdf8; }
+  main { padding:18px 24px 32px; max-width:1180px; margin:0 auto; }
+  .panel { display:none; grid-template-columns:320px 1fr; gap:18px; }
+  .panel.active { display:grid; }
+  @media (max-width:860px){ .panel.active { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  .ctrl { margin-bottom:14px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; color:#cbd5e1; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--accent); }
+  .kpi-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:12px; }
+  .kpi { background:#0f172a; border:1px solid var(--border); border-radius:8px; padding:10px; }
+  .kpi .k { font-size:11px; color:var(--muted); }
+  .kpi .v { font-size:14px; font-weight:700; color:var(--accent); margin-top:2px; }
+  canvas { width:100%; height:390px; background:#0b1120; border-radius:10px; border:1px solid var(--border); display:block; }
+  .note { margin-top:10px; font-size:12px; color:#cbd5e1; line-height:1.55; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>k-system · 电力电子 EMI 滤波 / 混动 ECMS / AI 48V 垂直供电实验室</h1>
+    <p>对应自动控制与电力电子第九波知识点（KP 441–447）：CM EMI 滤波器、PMP/ECMS 能量管理与 48V-1V 多相 Buck</p>
+  </div>
+  <a href="ee-lab-workbench.html" style="color:#38bdf8;font-size:13px;text-decoration:none;">← 返回 32 份 Livebook 总控台</a>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="emi">1. 共模 EMI 滤波器插入损耗</button>
+  <button class="tab" data-tab="ecms">2. 混动 ECMS 等效燃油与 SOC</button>
+  <button class="tab" data-tab="vpd">3. AI 48V-1V 多相垂直供电瞬态</button>
+</div>
+
+<main>
+  <section id="tab-emi" class="panel active">
+    <div class="card">
+      <div class="ctrl"><label><span>共模电感 L_CM (mH)</span><b id="emi-l-v">4.0</b></label><input id="emi-l" type="range" min="0.5" max="15" step="0.5" value="4"></div>
+      <div class="ctrl"><label><span>总 Y 电容 C_Y (nF)</span><b id="emi-c-v">4.4</b></label><input id="emi-c" type="range" min="1.0" max="10.0" step="0.2" value="4.4"></div>
+      <div class="ctrl"><label><span>寄生绕组电容 C_p (pF)</span><b id="emi-cp-v">15</b></label><input id="emi-cp" type="range" min="2" max="60" step="1" value="15"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">截止频率 f_c</div><div class="v" id="emi-fc">-</div></div>
+        <div class="kpi"><div class="k">150kHz 插入损耗</div><div class="v" id="emi-il150">-</div></div>
+        <div class="kpi"><div class="k">自谐振频率 SRF</div><div class="v" id="emi-srf">-</div></div>
+        <div class="kpi"><div class="k">CISPR 22 余量</div><div class="v" id="emi-ok">-</div></div>
+      </div>
+      <div class="note">蓝线为理想二阶 LC 插入损耗，红线计入绕组寄生电容 C_p 在高频引发自谐振后的真实衰减退化。</div>
+    </div>
+    <div class="card"><canvas id="cv-emi" width="760" height="390"></canvas></div>
+  </section>
+
+  <section id="tab-ecms" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>等效燃油因子 s</span><b id="ec-s-v">2.60</b></label><input id="ec-s" type="range" min="1.8" max="3.6" step="0.05" value="2.6"></div>
+      <div class="ctrl"><label><span>需求驱动功率 P_req (kW)</span><b id="ec-p-v">45</b></label><input id="ec-p" type="range" min="10" max="90" step="5" value="45"></div>
+      <div class="ctrl"><label><span>电池初始 SOC (%)</span><b id="ec-soc-v">55</b></label><input id="ec-soc" type="range" min="25" max="85" step="5" value="55"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">最优发动机功率</div><div class="v" id="ec-peng">-</div></div>
+        <div class="kpi"><div class="k">最优电池功率</div><div class="v" id="ec-pbat">-</div></div>
+        <div class="kpi"><div class="k">最小哈密顿 H*</div><div class="v" id="ec-h">-</div></div>
+        <div class="kpi"><div class="k">运行模式</div><div class="v" id="ec-mode">-</div></div>
+      </div>
+      <div class="note">拖动等效因子 s 观察哈密顿量 H(P_bat) 极小值点如何移动：s 越大越倾向发动机发电保电，s 越小越倾向纯电助力。</div>
+    </div>
+    <div class="card"><canvas id="cv-ecms" width="760" height="390"></canvas></div>
+  </section>
+
+  <section id="tab-vpd" class="panel">
+    <div class="card">
+      <div class="ctrl"><label><span>并联相数 N</span><b id="vpd-n-v">12</b></label><input id="vpd-n" type="range" min="4" max="24" step="2" value="12"></div>
+      <div class="ctrl"><label><span>负载电流阶跃 ΔI (A)</span><b id="vpd-di-v">600</b></label><input id="vpd-di" type="range" min="100" max="1000" step="50" value="600"></div>
+      <div class="ctrl"><label><span>PDN 路径电阻 R_path (mΩ)</span><b id="vpd-r-v">0.10</b></label><input id="vpd-r" type="range" min="0.05" max="0.50" step="0.01" value="0.10"></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">稳态铜损 P_loss</div><div class="v" id="vpd-loss">-</div></div>
+        <div class="kpi"><div class="k">瞬态压降 ΔV_droop</div><div class="v" id="vpd-dv">-</div></div>
+        <div class="kpi"><div class="k">等效纹波频率</div><div class="v" id="vpd-f">-</div></div>
+        <div class="kpi"><div class="k">±5% 压降合规</div><div class="v" id="vpd-ok">-</div></div>
+      </div>
+      <div class="note">模拟千安级 AI 芯片 0.8V 核心供电：对比垂直供电 VPD（极低 R_path）与多相交错并联对瞬间压降与铜损的巨大改善。</div>
+    </div>
+    <div class="card"><canvas id="cv-vpd" width="760" height="390"></canvas></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+document.querySelectorAll('.tab').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    $('tab-' + b.dataset.tab).classList.add('active');
+    drawAll();
+  };
+});
+
+function drawEMI() {
+  const L = +$('emi-l').value * 1e-3, C = +$('emi-c').value * 1e-9, Cp = +$('emi-cp').value * 1e-12;
+  $('emi-l-v').textContent = (+$('emi-l').value).toFixed(1);
+  $('emi-c-v').textContent = (+$('emi-c').value).toFixed(1);
+  $('emi-cp-v').textContent = $('emi-cp').value;
+  const fc = 1 / (2 * Math.PI * Math.sqrt(L * C));
+  const srf = 1 / (2 * Math.PI * Math.sqrt(L * Cp));
+  const il150 = Math.max(0, 40 * Math.log10(150e3 / fc));
+  $('emi-fc').textContent = (fc / 1e3).toFixed(1) + ' kHz';
+  $('emi-srf').textContent = (srf / 1e6).toFixed(2) + ' MHz';
+  $('emi-il150').textContent = il150.toFixed(1) + ' dB';
+  $('emi-ok').textContent = il150 >= 24 ? '满足 ≥24dB' : '需加大 L_CM';
+
+  const cv = $('cv-emi'), ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(54, 24, w - 76, h - 64);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('频率 f (10 kHz ~ 30 MHz 对数坐标)  vs  插入损耗 IL (dB)', 64, 42);
+
+  // Ideal curve
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const f = Math.pow(10, 4 + 3.48 * i / 300);
+    const il = Math.max(0, Math.min(90, 20 * Math.log10(Math.hypot(1 - Math.pow(f / fc, 2), 0.3 * f / fc))));
+    const px = 54 + (i / 300) * (w - 76), py = (h - 40) - (il / 95) * (h - 74);
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Real with Cp SRF
+  ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2.4; ctx.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const f = Math.pow(10, 4 + 3.48 * i / 300);
+    const zL = (2 * Math.PI * f * L) / Math.hypot(1 - Math.pow(f / srf, 2), 0.12 * f / srf);
+    const zC = 1 / (2 * Math.PI * f * C);
+    const il = Math.max(0, Math.min(90, 20 * Math.log10(1 + zL / (zC + 25))));
+    const px = 54 + (i / 300) * (w - 76), py = (h - 40) - (il / 95) * (h - 74);
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function drawECMS() {
+  const s = +$('ec-s').value, Preq = +$('ec-p').value, soc = +$('ec-soc').value;
+  $('ec-s-v').textContent = s.toFixed(2); $('ec-p-v').textContent = Preq; $('ec-soc-v').textContent = soc;
+  const Qlhv = 42600; // kJ/kg -> g/s when P in kW
+  let bestH = 1e9, bestPb = 0;
+  const pts = [];
+  for (let pb = -30; pb <= 40; pb += 1) {
+    const peng = Math.max(0, Preq - pb);
+    const bsfc = peng > 0 ? (0.068 + 0.00045 * Math.pow(peng - 35, 2) / 100) : 0; // g/kWs approx
+    const mf = peng * bsfc;
+    const eff = pb >= 0 ? 0.92 : 1.08;
+    const H = mf + s * (pb / eff) * 1000 / Qlhv;
+    pts.push({ pb, H });
+    if (H < bestH) { bestH = H; bestPb = pb; }
+  }
+  const bestPeng = Math.max(0, Preq - bestPb);
+  $('ec-peng').textContent = bestPeng.toFixed(1) + ' kW';
+  $('ec-pbat').textContent = (bestPb >= 0 ? '+' : '') + bestPb.toFixed(1) + ' kW';
+  $('ec-h').textContent = bestH.toFixed(2) + ' g/s';
+  $('ec-mode').textContent = bestPb > 2 ? '混动助力放电' : (bestPb < -2 ? '行车发电保电' : '发动机直驱');
+
+  const cv = $('cv-ecms'), ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(54, 24, w - 76, h - 64);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('电池功率 P_bat (-30 ~ +40 kW)  vs  哈密顿量 H(P_bat) (g/s)', 64, 42);
+  const minH = Math.min(...pts.map(p => p.H)), maxH = Math.max(...pts.map(p => p.H));
+  ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.4; ctx.beginPath();
+  pts.forEach((p, idx) => {
+    const px = 54 + ((p.pb + 30) / 70) * (w - 76);
+    const py = (h - 44) - ((p.H - minH) / (maxH - minH + 0.01)) * (h - 90);
+    idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+  const bx = 54 + ((bestPb + 30) / 70) * (w - 76);
+  const by = (h - 44) - ((bestH - minH) / (maxH - minH + 0.01)) * (h - 90);
+  ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillText('最优工作点 P_bat=' + bestPb + 'kW', Math.min(w - 220, bx + 10), by - 8);
+}
+
+function drawVPD() {
+  const N = +$('vpd-n').value, dI = +$('vpd-di').value, Rp = +$('vpd-r').value * 1e-3;
+  $('vpd-n-v').textContent = N; $('vpd-di-v').textContent = dI; $('vpd-r-v').textContent = (+$('vpd-r').value).toFixed(2);
+  const loss = dI * dI * Rp;
+  const dv = dI * (Rp + 0.00018 / Math.sqrt(N)) * 1000; // mV
+  $('vpd-loss').textContent = loss.toFixed(1) + ' W';
+  $('vpd-dv').textContent = dv.toFixed(1) + ' mV';
+  $('vpd-f').textContent = (N * 0.6).toFixed(1) + ' MHz';
+  $('vpd-ok').textContent = dv <= 40 ? '通过 (≤40mV)' : '超限 (>40mV)';
+
+  const cv = $('cv-vpd'), ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(54, 24, w - 76, h - 64);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('0.80V 核心供电阶跃响应 (ΔI = ' + dI + ' A, N = ' + N + ' 相交错)', 64, 42);
+  // 0.80V ref & -40mV limit
+  const yNom = 110, yLim = 110 + (40 / 120) * 200;
+  ctx.strokeStyle = '#64748b'; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(54, yNom); ctx.lineTo(w - 22, yNom); ctx.stroke();
+  ctx.strokeStyle = '#f43f5e';
+  ctx.beginPath(); ctx.moveTo(54, yLim); ctx.lineTo(w - 22, yLim); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#f43f5e'; ctx.fillText('-5% 欠压红线 (0.76V)', w - 200, yLim - 6);
+
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.4; ctx.beginPath();
+  for (let i = 0; i <= 300; i++) {
+    const t = i / 300 * 10; // us
+    let drop = 0;
+    if (t > 1.5) {
+      const dt = t - 1.5;
+      drop = dv * (Math.exp(-dt * 0.7) * Math.sin(dt * 1.4) * 0.8 + (1 - Math.exp(-dt * 2)) * (dI * Rp * 1000 / Math.max(1, dv)));
+    }
+    const px = 54 + (i / 300) * (w - 76), py = yNom + (drop / 120) * 200;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function drawAll() { drawEMI(); drawECMS(); drawVPD(); }
+document.querySelectorAll('input').forEach(el => el.addEventListener('input', drawAll));
+drawAll();
+</script>
+</body>
+</html>

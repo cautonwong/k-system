@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SVPWM 六边形调制、自动驾驶 Stanley/MPC 与卫星四元数 ADCS 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8;
+    --acc:#f59e0b; --cyan:#22d3ee; --green:#34d399; --red:#f87171; --violet:#a78bfa; --pink:#f472b6;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1220px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(34,211,238,.14); color:var(--cyan); border:1px solid var(--cyan); font-weight:600; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .tab { padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .ctrl select { width:100%; background:#0f172a; color:#f8fafc; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; }
+  .btn-row { display:flex; gap:8px; margin-bottom:10px; }
+  .btn { flex:1; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12.5px; font-weight:600; }
+  .btn.primary { background:var(--cyan); color:#0f172a; border-color:var(--cyan); }
+  .btn.active-toggle { background:var(--green); color:#0f172a; border-color:var(--green); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:14.5px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .kpi-v.ok { color:var(--green); }
+  .kpi-v.bad { color:var(--red); }
+  .kpi-v.cyan { color:var(--cyan); }
+  .kpi-v.violet { color:var(--violet); }
+  canvas { width:100%; height:410px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .note { font-size:12px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--cyan); }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:#94a3b8; margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>Wave 8 高阶控制与电力电子实验室：SVPWM 过调制、自动驾驶 Stanley/MPC 与卫星四元数 ADCS</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Petkov · 王兆安 · Rashid · Erickson · Frigeni · Rawlings · Bozic · 覆盖高阶节点 434–440</div>
+    </div>
+    <span class="badge">SVPWM Hexagon &amp; THD · Stanley vs MPC · Quaternion ADCS</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0)">1. SVPWM 六边形空间矢量、过调制与谐波 THD</button>
+    <button class="tab" onclick="switchTab(1)">2. 自动驾驶车辆路径跟踪：Stanley vs 横向 MPC</button>
+    <button class="tab" onclick="switchTab(2)">3. 卫星四元数姿态机动与反作用飞轮磁卸载 (ADCS)</button>
+  </div>
+
+  <!-- ==================== TAB 1: SVPWM ==================== -->
+  <div class="panel active" id="panel-0">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn primary" id="sv-play" onclick="toggleSvPlay()">暂停旋转</button>
+        <button class="btn" onclick="resetSv()">重置线性额定点</button>
+      </div>
+      <div class="ctrl">
+        <label><span>调制指数 MI (相对六拍方波)</span><b id="sv-mi-v">0.850</b></label>
+        <input type="range" id="sv-mi" min="0.15" max="1.00" step="0.005" value="0.85" oninput="updateSvLabels()">
+      </div>
+      <div class="ctrl">
+        <label><span>直流母线电压 U_dc (V)</span><b id="sv-vdc-v">600 V</b></label>
+        <input type="range" id="sv-vdc" min="300" max="1000" step="20" value="600" oninput="updateSvLabels()">
+      </div>
+      <div class="ctrl">
+        <label><span>旋转角速度可视化倍率</span><b id="sv-spd-v">1.0×</b></label>
+        <input type="range" id="sv-spd" min="0.2" max="2.5" step="0.1" value="1.0" oninput="updateSvLabels()">
+      </div>
+      <div class="ctrl">
+        <label><span>零矢量分配策略</span></label>
+        <select id="sv-mode" onchange="updateSvLabels()">
+          <option value="svpwm">七段式对称 SVPWM (最小电流纹波)</option>
+          <option value="dpwm">五段式不连续 DPWM1 (开关损耗 −33%)</option>
+        </select>
+      </div>
+      <div class="note">
+        <b>关键边界：</b><br>
+        • <b>线性区 (MI ≤ 0.907)</b>：轨迹在内切圆内，直流利用率较 SPWM 提升 15.47%，低次 5/7 次谐波为 0。<br>
+        • <b>过调制一区 OVM-I (0.907 &lt; MI ≤ 0.952)</b>：矢量部分沿六边形边界滑行。<br>
+        • <b>过调制二区 OVM-II (0.952 &lt; MI ≤ 1.0)</b>：引入顶点保持角 α_h，逼近六拍方波，基波升至 2U_dc/π 但 5/7/11/13 次谐波激增。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">当前工作区 / 扇区</div><div class="kpi-v cyan" id="sv-k-reg">线性区 · S1</div></div>
+        <div class="kpi-box"><div class="kpi-k">基波线电压 RMS</div><div class="kpi-v ok" id="sv-k-vll">397.8 V</div></div>
+        <div class="kpi-box"><div class="kpi-k">低次线电压 THD</div><div class="kpi-v" id="sv-k-thd">0.8%</div></div>
+        <div class="kpi-box"><div class="kpi-k">T₁ / T₂ / T₀ 占比</div><div class="kpi-v violet" id="sv-k-t">41/41/18%</div></div>
+      </div>
+      <canvas id="cv-sv" width="840" height="410"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>六边形边界 &amp; 基本矢量 V₁–V₆</span>
+        <span><i class="dot" style="background:#34d399"></i>内切圆 (MI=0.907)</span>
+        <span><i class="dot" style="background:#f59e0b"></i>实际合成矢量 V_out</span>
+        <span><i class="dot" style="background:#f472b6"></i>马鞍形调制波 m_a(t)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 2: STANLEY VS MPC ==================== -->
+  <div class="panel" id="panel-1">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn primary" id="ad-play" onclick="toggleAdPlay()">暂停仿真</button>
+        <button class="btn" onclick="resetAd()">重新发车</button>
+      </div>
+      <div class="ctrl">
+        <label><span>道路场景</span></label>
+        <select id="ad-track" onchange="resetAd()">
+          <option value="dlc">高速双移线避障 (Double Lane Change)</option>
+          <option value="scurve">连续大曲率 S 弯道</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label><span>纵向车速 v (m/s)</span><b id="ad-v-v">18 m/s</b></label>
+        <input type="range" id="ad-v" min="8" max="30" step="1" value="18" oninput="updateAdLabels()">
+      </div>
+      <div class="ctrl">
+        <label><span>Stanley 横向增益 k (s⁻¹)</span><b id="ad-k-v">2.2</b></label>
+        <input type="range" id="ad-k" min="0.6" max="5.0" step="0.2" value="2.2" oninput="updateAdLabels()">
+      </div>
+      <div class="ctrl">
+        <label><span>MPC 转向平滑权重 R</span><b id="ad-r-v">1.5</b></label>
+        <input type="range" id="ad-r" min="0.3" max="5.0" step="0.1" value="1.5" oninput="updateAdLabels()">
+      </div>
+      <div class="note">
+        <b>控制机理对比：</b><br>
+        • <b>Stanley (青色)</b>：仅依赖当前前轴偏差 e_y 与航向误差 θ_e，高速急弯时因无曲率前瞻且忽略转向速率限制，易出现过冲与滞后。<br>
+        • <b>横向 MPC (绿色)</b>：沿未来 N_p 步预测道路曲率提前打方向，同时显式约束 |δ| ≤ 28° 与 |Δδ|，显著压低高速 RMS 横向误差与侧向冲击。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">Stanley RMS 误差</div><div class="kpi-v cyan" id="ad-k-st">0.00 m</div></div>
+        <div class="kpi-box"><div class="kpi-k">MPC RMS 误差</div><div class="kpi-v ok" id="ad-k-mpc">0.00 m</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前前轮转角 (St / MPC)</div><div class="kpi-v" id="ad-k-del">0.0° / 0.0°</div></div>
+        <div class="kpi-box"><div class="kpi-k">行进弧长 s</div><div class="kpi-v violet" id="ad-k-s">0.0 m</div></div>
+      </div>
+      <canvas id="cv-ad" width="840" height="410"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#94a3b8"></i>参考中心线</span>
+        <span><i class="dot" style="background:#22d3ee"></i>Stanley 轨迹</span>
+        <span><i class="dot" style="background:#34d399"></i>横向 MPC 轨迹</span>
+        <span><i class="dot" style="background:#f59e0b"></i>右侧下方：实时横向误差 e_y(t) 对比</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 3: SATELLITE QUATERNION ADCS ==================== -->
+  <div class="panel" id="panel-2">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn primary" id="sat-mtq" onclick="toggleMtq()">磁力矩器卸载: 开启</button>
+        <button class="btn" onclick="resetSat()">重置姿态与飞轮</button>
+      </div>
+      <div class="ctrl">
+        <label><span>目标滚转角 Roll (°)</span><b id="sat-r-v">35°</b></label>
+        <input type="range" id="sat-r" min="-90" max="90" step="5" value="35" oninput="updateSatTarget()">
+      </div>
+      <div class="ctrl">
+        <label><span>目标俯仰角 Pitch (°)</span><b id="sat-p-v">-25°</b></label>
+        <input type="range" id="sat-p" min="-85" max="85" step="5" value="-25" oninput="updateSatTarget()">
+      </div>
+      <div class="ctrl">
+        <label><span>目标偏航角 Yaw (°)</span><b id="sat-y-v">45°</b></label>
+        <input type="range" id="sat-y" min="-120" max="120" step="5" value="45" oninput="updateSatTarget()">
+      </div>
+      <div class="ctrl">
+        <label><span>外部环境扰动力矩 (mN·m)</span><b id="sat-d-v">1.2 mN·m</b></label>
+        <input type="range" id="sat-d" min="0" max="3.0" step="0.2" value="1.2" oninput="updateSatTarget()">
+      </div>
+      <div class="note">
+        <b>四元数动力学与角动量管理：</b><br>
+        • 控制律 τ_c = −k_p·sign(q_e0)·q_ev − k_d·ω 消除退绕现象并按最短大圆路径机动。<br>
+        • 外扰力矩（重力梯度/太阳光压）持续积聚于反作用飞轮 H_w；开启磁力矩器卸载律 m = (k_m/‖B‖²)(ΔH_w × B) 后，利用轨道旋转地磁场 B(t) 连续释放飞轮角动量，防止触及饱和红线。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">指向误差角 θ_err</div><div class="kpi-v ok" id="sat-k-err">0.0°</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前四元数 q</div><div class="kpi-v cyan" id="sat-k-q">[1,0,0,0]</div></div>
+        <div class="kpi-box"><div class="kpi-k">飞轮角动量 ‖H_w‖</div><div class="kpi-v" id="sat-k-h">0.000 Nms</div></div>
+        <div class="kpi-box"><div class="kpi-k">飞轮饱和状态</div><div class="kpi-v ok" id="sat-k-sat">正常</div></div>
+      </div>
+      <canvas id="cv-sat" width="840" height="410"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>卫星本体 &amp; 太阳翼</span>
+        <span><i class="dot" style="background:#f87171"></i>X 轴 / H_x</span>
+        <span><i class="dot" style="background:#34d399"></i>Y 轴 / H_y</span>
+        <span><i class="dot" style="background:#f59e0b"></i>Z 轴 / H_z &amp; 地磁场 B(t)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let activeTab = 0;
+function switchTab(idx) {
+  activeTab = idx;
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  document.querySelectorAll('.panel').forEach((p, i) => p.classList.toggle('active', i === idx));
+}
+
+// =====================================================================
+// TAB 1: SVPWM HEXAGON & MODULATION INDEX THD
+// =====================================================================
+let svPlaying = true;
+let svTheta = 0.4;
+function toggleSvPlay() {
+  svPlaying = !svPlaying;
+  document.getElementById('sv-play').textContent = svPlaying ? '暂停旋转' : '继续旋转';
+}
+function resetSv() {
+  document.getElementById('sv-mi').value = 0.85;
+  document.getElementById('sv-vdc').value = 600;
+  document.getElementById('sv-spd').value = 1.0;
+  document.getElementById('sv-mode').value = 'svpwm';
+  updateSvLabels();
+}
+function updateSvLabels() {
+  document.getElementById('sv-mi-v').textContent = (+document.getElementById('sv-mi').value).toFixed(3);
+  document.getElementById('sv-vdc-v').textContent = document.getElementById('sv-vdc').value + ' V';
+  document.getElementById('sv-spd-v').textContent = (+document.getElementById('sv-spd').value).toFixed(1) + '×';
+}
+
+function drawSVPWM() {
+  const cv = document.getElementById('cv-sv');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const MI = +document.getElementById('sv-mi').value;
+  const Udc = +document.getElementById('sv-vdc').value;
+  const mode = document.getElementById('sv-mode').value;
+
+  // Normalize radius: hexagon vertex radius = 1.0 (represents 2/3 Udc)
+  // Inscribed circle radius = sqrt(3)/2 = 0.866025 (corresponds to MI = 0.9069)
+  const MI_LIN = Math.PI / (2 * Math.sqrt(3)); // 0.9069
+  const MI_OV1 = 0.952;
+  const rRef = (MI / MI_LIN) * (Math.sqrt(3) / 2);
+
+  // Sector 1..6
+  let th = ((svTheta % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const sector = Math.floor(th / (Math.PI / 3)) + 1;
+  const alpha = th - (sector - 1) * (Math.PI / 3); // 0 .. pi/3
+
+  // Compute clamped vector on hexagon boundary & OVM-II hold angle
+  let thEff = th;
+  let rEff = rRef;
+  let regionLabel = '线性区';
+  if (MI > MI_LIN && MI <= MI_OV1) {
+    regionLabel = '过调制一区 OVM-I';
+    const rMaxEdge = (Math.sqrt(3) / 2) / Math.cos(alpha - Math.PI / 6);
+    const rBoost = rRef * (1 + 0.55 * (MI - MI_LIN) / (MI_OV1 - MI_LIN));
+    rEff = Math.min(rBoost, rMaxEdge);
+  } else if (MI > MI_OV1) {
+    regionLabel = MI >= 0.995 ? '六拍方波 Six-Step' : '过调制二区 OVM-II';
+    const holdAng = ((MI - MI_OV1) / (1.0 - MI_OV1)) * (Math.PI / 6);
+    let aEff = alpha;
+    if (alpha < holdAng) aEff = 0;
+    else if (alpha > Math.PI / 3 - holdAng) aEff = Math.PI / 3;
+    else aEff = ((alpha - holdAng) / (Math.PI / 3 - 2 * holdAng + 1e-6)) * (Math.PI / 3);
+    thEff = (sector - 1) * (Math.PI / 3) + aEff;
+    rEff = (Math.sqrt(3) / 2) / Math.cos(aEff - Math.PI / 6);
+  }
+
+  // Timing T1, T2, T0
+  const aOut = ((thEff - (sector - 1) * (Math.PI / 3)) + 2 * Math.PI) % (Math.PI / 3 + 1e-9);
+  let t1 = (2 / Math.sqrt(3)) * rEff * Math.sin(Math.PI / 3 - aOut);
+  let t2 = (2 / Math.sqrt(3)) * rEff * Math.sin(aOut);
+  if (t1 + t2 > 1) { const s = t1 + t2; t1 /= s; t2 /= s; }
+  const t0 = Math.max(0, 1 - t1 - t2);
+
+  // Fundamental line-to-line RMS & low-order THD estimate
+  const vFundPhasePk = MI * (2 * Udc / Math.PI);
+  const vLLRms = vFundPhasePk * Math.sqrt(3) / Math.sqrt(2);
+  let h5 = 0.004, h7 = 0.003, h11 = 0.002, h13 = 0.0015;
+  if (MI > MI_LIN) {
+    const x = Math.min(1, (MI - MI_LIN) / (1.0 - MI_LIN));
+    h5 = 0.004 + 0.196 * Math.pow(x, 1.35);
+    h7 = 0.003 + 0.140 * Math.pow(x, 1.45);
+    h11 = 0.002 + 0.088 * Math.pow(x, 1.55);
+    h13 = 0.0015 + 0.075 * Math.pow(x, 1.6);
+  }
+  const thdPct = Math.sqrt(h5*h5 + h7*h7 + h11*h11 + h13*h13) * 100;
+
+  // Update KPIs
+  document.getElementById('sv-k-reg').textContent = `${regionLabel} · S${sector}`;
+  document.getElementById('sv-k-vll').textContent = vLLRms.toFixed(1) + ' V';
+  const thdEl = document.getElementById('sv-k-thd');
+  thdEl.textContent = thdPct.toFixed(1) + '%';
+  thdEl.className = 'kpi-v ' + (thdPct < 5 ? 'ok' : thdPct < 15 ? '' : 'bad');
+  document.getElementById('sv-k-t').textContent = `${Math.round(t1*100)}/${Math.round(t2*100)}/${Math.round(t0*100)}%`;
+
+  // Left half: Hexagon plot
+  const cx = 215, cy = 205, R = 155;
+  ctx.save();
+  // Axes
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx - R - 25, cy); ctx.lineTo(cx + R + 25, cy);
+  ctx.moveTo(cx, cy - R - 25); ctx.lineTo(cx, cy + R + 25); ctx.stroke();
+
+  // Hexagon
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const ang = i * Math.PI / 3;
+    const x = cx + R * Math.cos(ang), y = cy - R * Math.sin(ang);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath(); ctx.stroke();
+
+  // Basic vectors & labels
+  const bits = ['100','110','010','011','001','101'];
+  ctx.font = '11px ui-monospace,monospace';
+  for (let i = 0; i < 6; i++) {
+    const ang = i * Math.PI / 3;
+    const x = cx + R * Math.cos(ang), y = cy - R * Math.sin(ang);
+    ctx.strokeStyle = 'rgba(56,189,248,0.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+    ctx.fillStyle = '#94a3b8';
+    const lx = cx + (R + 22) * Math.cos(ang) - 18;
+    const ly = cy - (R + 18) * Math.sin(ang) + 4;
+    ctx.fillText(`V${i+1}(${bits[i]})`, lx, ly);
+  }
+
+  // Inscribed circle (MI = 0.907)
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.arc(cx, cy, R * Math.sqrt(3) / 2, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Ideal reference circle
+  ctx.strokeStyle = 'rgba(245,158,11,0.35)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(cx, cy, Math.min(R * 1.08, R * rRef), 0, Math.PI * 2); ctx.stroke();
+
+  // Actual V_out vector
+  const vx = cx + R * rEff * Math.cos(thEff);
+  const vy = cy - R * rEff * Math.sin(thEff);
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(vx, vy); ctx.stroke();
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath(); ctx.arc(vx, vy, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f8fafc'; ctx.font = '12px sans-serif';
+  ctx.fillText('α-β 空间矢量六边形', 24, 24);
+  ctx.restore();
+
+  // Right top: Saddle-shaped phase modulation wave m_a(t)
+  const rx = 445, rw = 370, ry1 = 35, rh1 = 150;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry1, rw, rh1);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText(mode === 'svpwm' ? 'A 相七段式马鞍波调制信号 m_a(θ)' : 'A 相五段式不连续 DPWM1 调制信号', rx + 8, ry1 + 16);
+  ctx.strokeStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(rx, ry1 + rh1/2); ctx.lineTo(rx + rw, ry1 + rh1/2); ctx.stroke();
+
+  ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i <= 180; i++) {
+    const phi = (i / 180) * 2 * Math.PI;
+    const va = Math.cos(phi), vb = Math.cos(phi - 2*Math.PI/3), vc = Math.cos(phi + 2*Math.PI/3);
+    const vmax = Math.max(va, vb, vc), vmin = Math.min(va, vb, vc);
+    let vzero = -0.5 * (vmax + vmin);
+    if (mode === 'dpwm') {
+      vzero = (Math.abs(vmax) >= Math.abs(vmin)) ? (1 - vmax) : (-1 - vmin);
+    }
+    const scale = Math.min(1.155, (MI / MI_LIN) * (2 / Math.sqrt(3)));
+    let ma = Math.max(-1, Math.min(1, (va + vzero) * Math.min(1, scale * 0.866)));
+    const px = rx + (i / 180) * rw;
+    const py = ry1 + rh1/2 - ma * (rh1 * 0.38);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  // Cursor on wave
+  const curX = rx + (th / (2 * Math.PI)) * rw;
+  ctx.strokeStyle = 'rgba(245,158,11,0.7)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(curX, ry1 + 20); ctx.lineTo(curX, ry1 + rh1); ctx.stroke();
+
+  // Right bottom: Harmonic spectrum bar chart (1, 5, 7, 11, 13)
+  const ry2 = 215, rh2 = 165;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry2, rw, rh2);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('输出线电压归一化谐波频谱 (以基波为 100%)', rx + 8, ry2 + 16);
+  const harms = [
+    { n: '1次(基波)', val: 1.0, col: '#34d399' },
+    { n: '5次', val: h5, col: '#f59e0b' },
+    { n: '7次', val: h7, col: '#f59e0b' },
+    { n: '11次', val: h11, col: '#f87171' },
+    { n: '13次', val: h13, col: '#f87171' },
+  ];
+  harms.forEach((h, idx) => {
+    const bx = rx + 26 + idx * 68;
+    const maxH = 105;
+    const bh = Math.max(3, (idx === 0 ? 1.0 : Math.min(1.0, h.val * 3.5)) * maxH);
+    const by = ry2 + rh2 - 26 - bh;
+    ctx.fillStyle = h.col;
+    ctx.fillRect(bx, by, 38, bh);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '11px ui-monospace,monospace';
+    ctx.fillText((h.val * 100).toFixed(1) + '%', bx + 2, by - 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(h.n, bx, ry2 + rh2 - 10);
+  });
+}
+
+// =====================================================================
+// TAB 2: AUTONOMOUS VEHICLE STANLEY VS MPC PATH TRACKING
+// =====================================================================
+let adPlaying = true;
+let adSt, adMpc, adHistSt, adHistMpc;
+const AD_L = 2.8;
+
+function refPath(s) {
+  const track = document.getElementById('ad-track').value;
+  if (track === 'dlc') {
+    // Double lane change over 0..160 m
+    const sig1 = 1 / (1 + Math.exp(-0.18 * (s - 35)));
+    const sig2 = 1 / (1 + Math.exp(-0.18 * (s - 105)));
+    const y = 3.75 * (sig1 - sig2);
+    const ds = 0.05;
+    const y2 = 3.75 * (1/(1+Math.exp(-0.18*(s+ds-35))) - 1/(1+Math.exp(-0.18*(s+ds-105))));
+    const y0 = 3.75 * (1/(1+Math.exp(-0.18*(s-ds-35))) - 1/(1+Math.exp(-0.18*(s-ds-105))));
+    const dy = (y2 - y0) / (2 * ds);
+    const d2y = (y2 - 2*y + y0) / (ds * ds);
+    const psi = Math.atan(dy);
+    const kappa = d2y / Math.pow(1 + dy*dy, 1.5);
+    return { x: s, y, psi, kappa };
+  } else {
+    const y = 4.2 * Math.sin(0.055 * s);
+    const dy = 4.2 * 0.055 * Math.cos(0.055 * s);
+    const d2y = -4.2 * 0.055 * 0.055 * Math.sin(0.055 * s);
+    const psi = Math.atan(dy);
+    const kappa = d2y / Math.pow(1 + dy*dy, 1.5);
+    return { x: s, y, psi, kappa };
+  }
+}
+
+function resetAd() {
+  adSt = { x: 0, y: 1.4, psi: 0, delta: 0, trail: [], errSq: 0, steps: 0 };
+  adMpc = { x: 0, y: 1.4, psi: 0, delta: 0, trail: [], errSq: 0, steps: 0 };
+  adHistSt = []; adHistMpc = [];
+}
+function toggleAdPlay() {
+  adPlaying = !adPlaying;
+  document.getElementById('ad-play').textContent = adPlaying ? '暂停仿真' : '继续仿真';
+}
+function updateAdLabels() {
+  document.getElementById('ad-v-v').textContent = document.getElementById('ad-v').value + ' m/s';
+  document.getElementById('ad-k-v').textContent = (+document.getElementById('ad-k').value).toFixed(1);
+  document.getElementById('ad-r-v').textContent = (+document.getElementById('ad-r').value).toFixed(1);
+}
+
+function stepAd() {
+  const v = +document.getElementById('ad-v').value;
+  const kSt = +document.getElementById('ad-k').value;
+  const rMpc = +document.getElementById('ad-r').value;
+  const dt = 0.04;
+  const maxDelta = 0.49; // ~28 deg
+  const maxRate = 0.75; // rad/s actuator rate limit
+
+  // 1) Stanley controller (front-axle reactive + tire understeer lag at high speed)
+  const fx = adSt.x + AD_L * Math.cos(adSt.psi);
+  const fy = adSt.y + AD_L * Math.sin(adSt.psi);
+  const refS = refPath(fx);
+  const eySt = (refS.y - fy) * Math.cos(refS.psi) - (refS.x - fx) * Math.sin(refS.psi);
+  const psiErrSt = refS.psi - adSt.psi;
+  let delCmdSt = psiErrSt + Math.atan2(kSt * eySt, v + 0.5);
+  delCmdSt = Math.max(-maxDelta, Math.min(maxDelta, delCmdSt));
+  // Steering rate saturation
+  const dSt = Math.max(-maxRate*dt, Math.min(maxRate*dt, delCmdSt - adSt.delta));
+  adSt.delta += dSt;
+  const slipLag = 1 / (1 + 0.0016 * v * v);
+  adSt.x += v * Math.cos(adSt.psi) * dt;
+  adSt.y += v * Math.sin(adSt.psi) * dt;
+  adSt.psi += (v / AD_L) * Math.tan(adSt.delta) * slipLag * dt;
+  adSt.trail.push([adSt.x, adSt.y]);
+  const eStNow = adSt.y - refPath(adSt.x).y;
+  adSt.errSq += eStNow * eStNow; adSt.steps++;
+  adHistSt.push(eStNow);
+
+  // 2) Receding-horizon Lateral MPC (preview curvature feedforward + discrete rollout optimization)
+  let bestU = adMpc.delta, bestJ = 1e9;
+  const refM = refPath(adMpc.x);
+  const ffDelta = Math.atan(AD_L * refPath(adMpc.x + v * 0.25).kappa) * (1 + 0.0016 * v * v);
+  for (let cand = -0.35; cand <= 0.35; cand += 0.035) {
+    const u0 = Math.max(-maxDelta, Math.min(maxDelta, ffDelta + cand));
+    const du0 = u0 - adMpc.delta;
+    if (Math.abs(du0) > maxRate * dt * 2.2) continue;
+    let sx = adMpc.x, sy = adMpc.y, sp = adMpc.psi, su = u0;
+    let J = rMpc * du0 * du0 * 25;
+    for (let h = 1; h <= 8; h++) {
+      const th = 0.08;
+      sx += v * Math.cos(sp) * th;
+      sy += v * Math.sin(sp) * th;
+      sp += (v / AD_L) * Math.tan(su) * slipLag * th;
+      const pr = refPath(sx);
+      const eLat = sy - pr.y;
+      const ePsi = sp - pr.psi;
+      J += 6.0 * eLat * eLat + 3.5 * ePsi * ePsi + rMpc * 0.4 * su * su;
+      su = 0.6 * su + 0.4 * Math.atan(AD_L * pr.kappa);
+    }
+    if (J < bestJ) { bestJ = J; bestU = u0; }
+  }
+  const dM = Math.max(-maxRate*dt, Math.min(maxRate*dt, bestU - adMpc.delta));
+  adMpc.delta += dM;
+  adMpc.x += v * Math.cos(adMpc.psi) * dt;
+  adMpc.y += v * Math.sin(adMpc.psi) * dt;
+  adMpc.psi += (v / AD_L) * Math.tan(adMpc.delta) * slipLag * dt;
+  adMpc.trail.push([adMpc.x, adMpc.y]);
+  const eMpcNow = adMpc.y - refPath(adMpc.x).y;
+  adMpc.errSq += eMpcNow * eMpcNow; adMpc.steps++;
+  adHistMpc.push(eMpcNow);
+
+  if (adMpc.x > 165) resetAd();
+}
+
+function drawAd() {
+  const cv = document.getElementById('cv-ad');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const rmsSt = adSt.steps ? Math.sqrt(adSt.errSq / adSt.steps) : 0;
+  const rmsMpc = adMpc.steps ? Math.sqrt(adMpc.errSq / adMpc.steps) : 0;
+  document.getElementById('ad-k-st').textContent = rmsSt.toFixed(2) + ' m';
+  document.getElementById('ad-k-mpc').textContent = rmsMpc.toFixed(2) + ' m';
+  document.getElementById('ad-k-del').textContent =
+    `${(adSt.delta*57.3).toFixed(1)}° / ${(adMpc.delta*57.3).toFixed(1)}°`;
+  document.getElementById('ad-k-s').textContent = adMpc.x.toFixed(1) + ' m';
+
+  // Top area: Road & vehicle trajectories (y: 16..245)
+  const mapX = s => 35 + (s / 165) * (W - 60);
+  const mapY = y => 135 - y * 16;
+
+  // Road boundaries (±2.2 m)
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1; ctx.setLineDash([4,4]);
+  [-2.2, 2.2].forEach(off => {
+    ctx.beginPath();
+    for (let s = 0; s <= 165; s += 2) {
+      const p = refPath(s);
+      const px = mapX(p.x), py = mapY(p.y + off);
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Centerline
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let s = 0; s <= 165; s += 2) {
+    const p = refPath(s);
+    if (s === 0) ctx.moveTo(mapX(p.x), mapY(p.y)); else ctx.lineTo(mapX(p.x), mapY(p.y));
+  }
+  ctx.stroke();
+
+  // Trails
+  function drawTrail(car, col) {
+    ctx.strokeStyle = col; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    car.trail.forEach((pt, i) => {
+      if (i === 0) ctx.moveTo(mapX(pt[0]), mapY(pt[1]));
+      else ctx.lineTo(mapX(pt[0]), mapY(pt[1]));
+    });
+    ctx.stroke();
+    // Vehicle box
+    ctx.save();
+    ctx.translate(mapX(car.x), mapY(car.y));
+    ctx.rotate(-car.psi);
+    ctx.fillStyle = col;
+    ctx.fillRect(-10, -5, 20, 10);
+    ctx.restore();
+  }
+  drawTrail(adSt, '#22d3ee');
+  drawTrail(adMpc, '#34d399');
+  ctx.fillStyle = '#e2e8f0'; ctx.font = '12px sans-serif';
+  ctx.fillText('俯视路径跟踪轨迹 (X: 0–165 m)', 20, 22);
+
+  // Bottom area: Cross-track error e_y(t) plot
+  const py0 = 265, ph = 128;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(35, py0, W - 55, ph);
+  ctx.strokeStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(35, py0 + ph/2); ctx.lineTo(W - 20, py0 + ph/2); ctx.stroke();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11.5px sans-serif';
+  ctx.fillText('实时横向偏差 e_y(t) (±2.5 m)', 44, py0 + 16);
+
+  function drawErrCurve(arr, col) {
+    if (arr.length < 2) return;
+    ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath();
+    const n = arr.length;
+    arr.forEach((e, i) => {
+      const px = 35 + (i / Math.max(120, n)) * (W - 55);
+      const py = py0 + ph/2 - Math.max(-2.5, Math.min(2.5, e)) * (ph / 5.4);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+  drawErrCurve(adHistSt, '#22d3ee');
+  drawErrCurve(adHistMpc, '#34d399');
+}
+
+// =====================================================================
+// TAB 3: SATELLITE QUATERNION ADCS & REACTION WHEEL MOMENTUM
+// =====================================================================
+let satMtqOn = true;
+let satQ = [1, 0, 0, 0];
+let satW = [0, 0, 0];
+let satH = [0, 0, 0];
+let satQd = [1, 0, 0, 0];
+let satOrbT = 0;
+let satErrHist = [];
+const SAT_J = [0.6, 0.8, 0.5];
+const SAT_HMAX = 0.12;
+
+function eulerToQuat(rDeg, pDeg, yDeg) {
+  const r = rDeg * Math.PI / 360, p = pDeg * Math.PI / 360, y = yDeg * Math.PI / 360;
+  const cr = Math.cos(r), sr = Math.sin(r), cp = Math.cos(p), sp = Math.sin(p), cy = Math.cos(y), sy = Math.sin(y);
+  return [
+    cr*cp*cy + sr*sp*sy,
+    sr*cp*cy - cr*sp*sy,
+    cr*sp*cy + sr*cp*sy,
+    cr*cp*sy - sr*sp*cy
+  ];
+}
+function qMul(a, b) {
+  return [
+    a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+    a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+    a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+    a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0]
+  ];
+}
+function qConj(q) { return [q[0], -q[1], -q[2], -q[3]]; }
+function qNorm(q) {
+  const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  return [q[0]/n, q[1]/n, q[2]/n, q[3]/n];
+}
+function qRotateVec(q, v) {
+  const qv = [0, v[0], v[1], v[2]];
+  const res = qMul(qMul(q, qv), qConj(q));
+  return [res[1], res[2], res[3]];
+}
+
+function updateSatTarget() {
+  const r = +document.getElementById('sat-r').value;
+  const p = +document.getElementById('sat-p').value;
+  const y = +document.getElementById('sat-y').value;
+  document.getElementById('sat-r-v').textContent = r + '°';
+  document.getElementById('sat-p-v').textContent = p + '°';
+  document.getElementById('sat-y-v').textContent = y + '°';
+  document.getElementById('sat-d-v').textContent = (+document.getElementById('sat-d').value).toFixed(1) + ' mN·m';
+  satQd = eulerToQuat(r, p, y);
+}
+function toggleMtq() {
+  satMtqOn = !satMtqOn;
+  const btn = document.getElementById('sat-mtq');
+  btn.textContent = satMtqOn ? '磁力矩器卸载: 开启' : '磁力矩器卸载: 关闭';
+  btn.classList.toggle('active-toggle', satMtqOn);
+}
+function resetSat() {
+  satQ = [1, 0, 0, 0];
+  satW = [0, 0, 0];
+  satH = [0, 0, 0];
+  satErrHist = [];
+  updateSatTarget();
+}
+
+function stepSat() {
+  const dt = 0.04;
+  satOrbT += dt * 0.45;
+  const distScale = +document.getElementById('sat-d').value * 0.001; // N*m
+  const tauDist = [
+    distScale * (0.7 + 0.3 * Math.sin(satOrbT)),
+    distScale * (0.5 + 0.4 * Math.cos(satOrbT * 0.8)),
+    distScale * 0.6
+  ];
+
+  // Error quaternion q_e = q_d^-1 * q
+  const qe = qMul(qConj(satQd), satQ);
+  const sgn = qe[0] >= 0 ? 1 : -1;
+  const kp = 0.35, kd = 0.55;
+  let tauCmd = [
+    -kp * sgn * qe[1] - kd * satW[0],
+    -kp * sgn * qe[2] - kd * satW[1],
+    -kp * sgn * qe[3] - kd * satW[2]
+  ];
+
+  // Reaction wheel saturation check
+  let saturated = false;
+  let tauWheel = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    let tw = Math.max(-0.04, Math.min(0.04, tauCmd[i]));
+    if ((satH[i] >= SAT_HMAX && -tw > 0) || (satH[i] <= -SAT_HMAX && -tw < 0)) {
+      tw = 0; saturated = true;
+    }
+    tauWheel[i] = tw;
+  }
+
+  // Orbit-rotating geomagnetic field B(t)
+  const B = [
+    30e-6 * Math.cos(satOrbT),
+    30e-6 * Math.sin(satOrbT) * 0.85,
+    22e-6 * Math.sin(satOrbT * 0.7 + 0.6)
+  ];
+  const B2 = B[0]*B[0] + B[1]*B[1] + B[2]*B[2] + 1e-12;
+  let tauMag = [0, 0, 0];
+  if (satMtqOn) {
+    // m = k_m / |B|^2 * (H x B), tau_mag = m x B
+    const km = 0.08;
+    const m = [
+      km / B2 * (satH[1]*B[2] - satH[2]*B[1]),
+      km / B2 * (satH[2]*B[0] - satH[0]*B[2]),
+      km / B2 * (satH[0]*B[1] - satH[1]*B[0])
+    ];
+    tauMag = [
+      m[1]*B[2] - m[2]*B[1],
+      m[2]*B[0] - m[0]*B[2],
+      m[0]*B[1] - m[1]*B[0]
+    ];
+  }
+
+  // Integrate wheel momentum H_dot = -tau_wheel
+  for (let i = 0; i < 3; i++) {
+    satH[i] = Math.max(-SAT_HMAX, Math.min(SAT_HMAX, satH[i] - tauWheel[i] * dt));
+  }
+  // Euler dynamics J w_dot = tau_wheel + tau_mag + tau_dist
+  for (let i = 0; i < 3; i++) {
+    const wDot = (tauWheel[i] + tauMag[i] + tauDist[i]) / SAT_J[i];
+    satW[i] += wDot * dt;
+  }
+  // Quaternion kinematics q_dot = 0.5 * q * [0, w]
+  const qDot = qMul(satQ, [0, satW[0], satW[1], satW[2]]);
+  for (let i = 0; i < 4; i++) satQ[i] += 0.5 * qDot[i] * dt;
+  satQ = qNorm(satQ);
+
+  const errDeg = 2 * Math.acos(Math.min(1, Math.abs(qe[0]))) * 180 / Math.PI;
+  satErrHist.push(errDeg);
+  if (satErrHist.length > 180) satErrHist.shift();
+
+  // KPIs
+  document.getElementById('sat-k-err').textContent = errDeg.toFixed(1) + '°';
+  document.getElementById('sat-k-q').textContent =
+    `[${satQ[0].toFixed(2)},${satQ[1].toFixed(2)},${satQ[2].toFixed(2)},${satQ[3].toFixed(2)}]`;
+  const hNorm = Math.hypot(satH[0], satH[1], satH[2]);
+  document.getElementById('sat-k-h').textContent = hNorm.toFixed(3) + ' Nms';
+  const satEl = document.getElementById('sat-k-sat');
+  if (saturated || hNorm > SAT_HMAX * 0.92) {
+    satEl.textContent = '飞轮饱和告警!'; satEl.className = 'kpi-v bad';
+  } else {
+    satEl.textContent = satMtqOn ? '正常 (磁卸载中)' : '正常 (累积中)'; satEl.className = 'kpi-v ok';
+  }
+  return { B };
+}
+
+function drawSat(B) {
+  const cv = document.getElementById('cv-sat');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left: 3D wireframe satellite projection
+  const cx = 220, cy = 205, sc = 85;
+  function proj(v) {
+    const r = qRotateVec(satQ, v);
+    const persp = 4.2 / (4.2 - r[2]);
+    return [cx + r[0] * sc * persp, cy - r[1] * sc * persp];
+  }
+  // Cube body vertices
+  const s = 0.55;
+  const verts = [
+    [-s,-s,-s],[s,-s,-s],[s,s,-s],[-s,s,-s],
+    [-s,-s,s],[s,-s,s],[s,s,s],[-s,s,s]
+  ];
+  const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+  edges.forEach(([a,b]) => {
+    const p1 = proj(verts[a]), p2 = proj(verts[b]);
+    ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+  });
+  // Solar panels along ±Y
+  [[-1, -1.75], [1, 1.75]].forEach(([y1, y2]) => {
+    const panel = [[-0.28, y1*s, 0],[0.28, y1*s, 0],[0.28, y2, 0],[-0.28, y2, 0]];
+    ctx.fillStyle = 'rgba(56,189,248,0.22)'; ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    panel.forEach((v, i) => {
+      const p = proj(v); if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+    });
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  });
+  // Body axes
+  const axes = [[[1.2,0,0],'#f87171','X'], [[0,1.2,0],'#34d399','Y'], [[0,0,1.2],'#f59e0b','Z']];
+  const o = proj([0,0,0]);
+  axes.forEach(([v, col, lbl]) => {
+    const p = proj(v);
+    ctx.strokeStyle = col; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
+    ctx.fillStyle = col; ctx.font = 'bold 12px ui-monospace,monospace';
+    ctx.fillText(lbl, p[0] + 4, p[1] + 4);
+  });
+  ctx.fillStyle = '#e2e8f0'; ctx.font = '12px sans-serif';
+  ctx.fillText('3D 卫星四元数实时姿态', 20, 24);
+
+  // Right top: 3-axis Reaction Wheel Momentum bars
+  const rx = 445, rw = 370, ry1 = 30, rh1 = 165;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry1, rw, rh1);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('三轴反作用飞轮角动量 H_w (饱和上限 ±0.12 N·m·s)', rx + 10, ry1 + 18);
+  const labels = ['RW-X', 'RW-Y', 'RW-Z'];
+  const cols = ['#f87171', '#34d399', '#f59e0b'];
+  const midX = rx + rw / 2 + 18;
+  ctx.strokeStyle = '#475569'; ctx.beginPath(); ctx.moveTo(midX, ry1 + 30); ctx.lineTo(midX, ry1 + rh1 - 12); ctx.stroke();
+  labels.forEach((lbl, i) => {
+    const by = ry1 + 42 + i * 38;
+    const ratio = satH[i] / SAT_HMAX;
+    const barW = ratio * 135;
+    ctx.fillStyle = '#94a3b8'; ctx.font = '12px ui-monospace,monospace';
+    ctx.fillText(lbl, rx + 12, by + 16);
+    ctx.fillStyle = Math.abs(ratio) > 0.88 ? '#ef4444' : cols[i];
+    ctx.fillRect(barW >= 0 ? midX : midX + barW, by + 2, Math.abs(barW), 20);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText((satH[i]*1000).toFixed(1) + ' mNms', rx + rw - 82, by + 16);
+  });
+
+  // Right bottom: Pointing error history
+  const ry2 = 215, rh2 = 165;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry2, rw, rh2);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('姿态指向误差角收敛曲线 θ_err(t)', rx + 10, ry2 + 18);
+  if (satErrHist.length > 1) {
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    satErrHist.forEach((e, i) => {
+      const px = rx + 12 + (i / 180) * (rw - 24);
+      const py = ry2 + rh2 - 14 - Math.min(120, e) * ((rh2 - 38) / 120);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+}
+
+// Init & animation loop
+updateSvLabels();
+updateAdLabels();
+resetAd();
+resetSat();
+
+function tick() {
+  if (activeTab === 0) {
+    if (svPlaying) svTheta += 0.025 * (+document.getElementById('sv-spd').value);
+    drawSVPWM();
+  } else if (activeTab === 1) {
+    if (adPlaying) stepAd();
+    drawAd();
+  } else if (activeTab === 2) {
+    const { B } = stepSat();
+    drawSat(B);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

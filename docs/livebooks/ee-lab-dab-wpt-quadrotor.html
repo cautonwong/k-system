@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>双有源桥 DAB、无线电能传输 WPT 与四旋翼 SE(3) 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8;
+    --acc:#f59e0b; --cyan:#22d3ee; --green:#34d399; --red:#f87171; --violet:#a78bfa; --pink:#f472b6;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1220px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(34,211,238,.14); color:var(--cyan); border:1px solid var(--cyan); font-weight:600; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .tab { padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .ctrl select { width:100%; background:#0f172a; color:#f8fafc; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; }
+  .btn-row { display:flex; gap:8px; margin-bottom:10px; }
+  .btn { flex:1; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12.5px; font-weight:600; }
+  .btn.primary { background:var(--cyan); color:#0f172a; border-color:var(--cyan); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:14.5px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .kpi-v.ok { color:var(--green); }
+  .kpi-v.bad { color:var(--red); }
+  .kpi-v.cyan { color:var(--cyan); }
+  .kpi-v.violet { color:var(--violet); }
+  canvas { width:100%; height:400px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .note { font-size:12px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--cyan); }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:#94a3b8; margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>Wave 7 工程极限实验室：双有源桥 DAB、无线电能传输 WPT 与四旋翼 SE(3) 几何控制</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Erickson · 王兆安 · Rashid · Basso · Frigeni · Rawlings · 覆盖工程极限节点 427–433</div>
+    </div>
+    <span class="badge">DAB SPS/TPS &amp; ZVS · WPT SS/LCC · Quadrotor SE(3)</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0)">1. 双有源桥 (DAB) SPS/TPS 移相功率与 ZVS 软开关边界</button>
+    <button class="tab" onclick="switchTab(1)">2. 无线电能传输 (WPT) SS/LCC 磁耦合效率与频率分裂</button>
+    <button class="tab" onclick="switchTab(2)">3. 四旋翼无人机 SE(3) 几何姿态与微分平坦轨迹跟踪</button>
+  </div>
+
+  <!-- TAB 1: DAB SPS/TPS Power Transfer & ZVS Boundary -->
+  <div id="p0" class="panel active">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn primary" onclick="setDabPreset('match')">M=1 全 ZVS</button>
+        <button class="btn" onclick="setDabPreset('mismatch')">轻载失配</button>
+        <button class="btn" onclick="setDabPreset('tps')">TPS 削峰</button>
+      </div>
+      <div class="ctrl">
+        <label>移相调制模式</label>
+        <select id="dabMode" onchange="drawDab()">
+          <option value="sps">单重移相 (SPS: D₁ = 0)</option>
+          <option value="tps">三重/扩展移相 (TPS/EPS: 含内移相 D₁)</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>原边母线电压 V₁ (V) <b id="vDabV1">400</b></label><input id="sDabV1" type="range" min="200" max="800" step="20" value="400"></div>
+      <div class="ctrl"><label>副边折算电压 nV₂ (V) <b id="vDabV2">400</b></label><input id="sDabV2" type="range" min="160" max="800" step="20" value="400"></div>
+      <div class="ctrl"><label>外移相比 d₀ = φ/π <b id="vDabD0">0.22</b></label><input id="sDabD0" type="range" min="-0.48" max="0.48" step="0.02" value="0.22"></div>
+      <div class="ctrl"><label>内移相占比 D₁ (TPS 有效) <b id="vDabD1">0.25</b></label><input id="sDabD1" type="range" min="0.00" max="0.45" step="0.02" value="0.25"></div>
+      <div class="ctrl"><label>移相电感 L<sub>k</sub> (μH) <b id="vDabLk">40</b></label><input id="sDabLk" type="range" min="15" max="100" step="5" value="40"></div>
+      <div class="ctrl"><label>开关频率 f<sub>s</sub> (kHz) <b id="vDabFs">50</b></label><input id="sDabFs" type="range" min="20" max="150" step="5" value="50"></div>
+      <div class="note">
+        <b>DAB 移相与 ZVS 机理：</b>单重移相功率 P = (nV₁V₂)/(2f<sub>s</sub>L<sub>k</sub>)·d₀(1−|d₀|)。当电压转换比 M = nV₂/V₁ ≠ 1 且轻载时，SPS 落入硬开关区并产生回流功率；引入原边内移相 D₁（TPS/EPS）后，桥臂输出三电平波削平电感电流尖峰并显著拓宽软开关区。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">传输功率 P</div><div class="kpi-v cyan" id="kDabP">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">电压转换比 M = nV₂/V₁</div><div class="kpi-v" id="kDabM">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">电感峰值电流 I<sub>pk</sub></div><div class="kpi-v violet" id="kDabIpk">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">原/副边 ZVS 状态</div><div class="kpi-v ok" id="kDabZvs">—</div></div>
+      </div>
+      <canvas id="cvDab" width="840" height="400"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#22d3ee"></span>原边桥电压 v<sub>ab</sub>(t)</span>
+        <span><span class="dot" style="background:#f59e0b"></span>副边折算电压 nv<sub>cd</sub>(t)</span>
+        <span><span class="dot" style="background:#34d399"></span>移相电感电流 i<sub>L</sub>(t)</span>
+        <span><span class="dot" style="background:#f87171"></span>右图：硬开关区 / 回流功率风险区</span>
+        <span><span class="dot" style="background:#a78bfa"></span>右图：当前工作点 (M, |d₀|)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: WPT SS/LCC Coupling Efficiency Curve -->
+  <div id="p1" class="panel">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn primary" onclick="setWptPreset('ev')">车规 85 kHz</button>
+        <button class="btn" onclick="setWptPreset('split')">过耦合分裂</button>
+        <button class="btn" onclick="setWptPreset('misalign')">停车偏移</button>
+      </div>
+      <div class="ctrl">
+        <label>磁耦合谐振补偿网络</label>
+        <select id="wptTopo" onchange="drawWpt()">
+          <option value="ss">串联-串联 (SS · 谐振恒流 CC)</option>
+          <option value="lcc">双边 LCC (空载防过流 · CC/CV 切换)</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>磁耦合系数 k = M/√(L₁L₂) <b id="vWptK">0.20</b></label><input id="sWptK" type="range" min="0.04" max="0.45" step="0.01" value="0.20"></div>
+      <div class="ctrl"><label>线圈空载品质因数 Q₀ <b id="vWptQ">220</b></label><input id="sWptQ" type="range" min="50" max="400" step="10" value="220"></div>
+      <div class="ctrl"><label>等效交流负载 R<sub>L</sub> (Ω) <b id="vWptRL">15</b></label><input id="sWptRL" type="range" min="3" max="80" step="1" value="15"></div>
+      <div class="ctrl"><label>归一化工作频率 f / f₀ <b id="vWptF">1.00</b></label><input id="sWptF" type="range" min="0.75" max="1.25" step="0.01" value="1.00"></div>
+      <div class="note">
+        <b>松耦合磁谐振机理：</b>反射阻抗 Z<sub>r</sub> = (ωM)² / Z₂。最大效率仅由 kQ 决定：η<sub>max</sub> = (kQ)² / (1 + √(1 + (kQ)²))²。当耦合度 k 超过临界值进入过耦合区时，SS 传输功率曲线在 f/f₀ = 1 处发生频率分裂，分裂出奇模 f₀/√(1+k) 与偶模 f₀/√(1−k) 双峰。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">当前传输效率 η</div><div class="kpi-v ok" id="kWptEta">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">理论最优负载 R<sub>L,opt</sub></div><div class="kpi-v cyan" id="kWptRopt">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">反射电阻 Re(Z<sub>r</sub>)</div><div class="kpi-v" id="kWptZr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">耦合区与输出特性</div><div class="kpi-v violet" id="kWptMode">—</div></div>
+      </div>
+      <canvas id="cvWpt" width="840" height="400"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#34d399"></span>左图：效率曲线 η(f/f₀)</span>
+        <span><span class="dot" style="background:#22d3ee"></span>左图：归一化传输功率 P<sub>norm</sub>(f/f₀)</span>
+        <span><span class="dot" style="background:#f59e0b"></span>右图：效率随耦合度 k 变化 η(k)</span>
+        <span><span class="dot" style="background:#f472b6"></span>右图：当前工作点与最优匹配效率</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Quadrotor SE(3) Geometric Attitude & Trajectory Tracking -->
+  <div id="p2" class="panel">
+    <div class="card">
+      <div class="btn-row">
+        <button id="btnQuadRun" class="btn primary" onclick="toggleQuad()">⏸ 暂停仿真</button>
+        <button class="btn" onclick="resetQuad()">重置状态</button>
+      </div>
+      <div class="ctrl">
+        <label>微分平坦参考轨迹</label>
+        <select id="quadTraj" onchange="resetQuad()">
+          <option value="fig8">8 字形 Lissajous 敏捷航迹</option>
+          <option value="circle">定高圆周加速盘旋</option>
+          <option value="flip">大姿态角 (140°) 倒扣恢复</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>位置比例增益 k<sub>x</sub> <b id="vQKx">8.0</b></label><input id="sQKx" type="range" min="2" max="18" step="0.5" value="8.0"></div>
+      <div class="ctrl"><label>速度阻尼增益 k<sub>v</sub> <b id="vQKv">5.2</b></label><input id="sQKv" type="range" min="1.5" max="12" step="0.2" value="5.2"></div>
+      <div class="ctrl"><label>SO(3) 姿态增益 k<sub>R</sub> <b id="vQKr">12.0</b></label><input id="sQKr" type="range" min="3" max="24" step="0.5" value="12.0"></div>
+      <div class="ctrl"><label>侧向阵风扰动 F<sub>wind</sub> (N) <b id="vQWind">0.0</b></label><input id="sQWind" type="range" min="-5.0" max="5.0" step="0.5" value="0.0"></div>
+      <div class="note">
+        <b>SE(3) 几何控制与微分平坦：</b>外环位置误差生成期望合推力向量 F<sub>d</sub> = −k<sub>x</sub>e<sub>x</sub> − k<sub>v</sub>e<sub>v</sub> + m(g e<sub>z</sub> + a<sub>d</sub>)，其方向直接锁定推力轴 b<sub>3d</sub>；内环在 SO(3) 上用无奇异误差函数 Ψ(R, R<sub>d</sub>) = ½tr(I − R<sub>d</sub>ᵀR) = 1 − cos(Δθ) 驱动姿态快速指数收敛，彻底消除欧拉角万向节锁。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">位置跟踪误差 ‖e<sub>x</sub>‖</div><div class="kpi-v cyan" id="kQEx">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">SO(3) 姿态误差 Ψ(R,R<sub>d</sub>)</div><div class="kpi-v ok" id="kQPsi">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">总推力 f (N)</div><div class="kpi-v" id="kQF">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">机身倾角 θ (°)</div><div class="kpi-v violet" id="kQAng">—</div></div>
+      </div>
+      <canvas id="cvQuad" width="840" height="400"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#34d399"></span>参考平坦轨迹 r<sub>d</sub>(t)</span>
+        <span><span class="dot" style="background:#22d3ee"></span>四旋翼实际飞行轨迹 r(t)</span>
+        <span><span class="dot" style="background:#f59e0b"></span>机体推力矢量 f·b₃</span>
+        <span><span class="dot" style="background:#f472b6"></span>右图：姿态误差 Ψ(t) 与位置误差 ‖e<sub>x</sub>‖(t)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const tabs = document.querySelectorAll('.tab');
+const panels = document.querySelectorAll('.panel');
+let activeTab = 0;
+function switchTab(idx) {
+  activeTab = idx;
+  tabs.forEach((t, i) => t.classList.toggle('active', i === idx));
+  panels.forEach((p, i) => p.classList.toggle('active', i === idx));
+  if (idx === 0) drawDab();
+  if (idx === 1) drawWpt();
+}
+
+// =========================================================================
+// TAB 1: DAB SPS/TPS Power Transfer & ZVS Boundary
+// =========================================================================
+function setDabPreset(kind) {
+  if (kind === 'match') {
+    document.getElementById('dabMode').value = 'sps';
+    document.getElementById('sDabV1').value = 400;
+    document.getElementById('sDabV2').value = 400;
+    document.getElementById('sDabD0').value = 0.22;
+    document.getElementById('sDabD1').value = 0.00;
+  } else if (kind === 'mismatch') {
+    document.getElementById('dabMode').value = 'sps';
+    document.getElementById('sDabV1').value = 600;
+    document.getElementById('sDabV2').value = 340;
+    document.getElementById('sDabD0').value = 0.10;
+    document.getElementById('sDabD1').value = 0.00;
+  } else {
+    document.getElementById('dabMode').value = 'tps';
+    document.getElementById('sDabV1').value = 600;
+    document.getElementById('sDabV2').value = 340;
+    document.getElementById('sDabD0').value = 0.18;
+    document.getElementById('sDabD1').value = 0.34;
+  }
+  drawDab();
+}
+
+function drawDab() {
+  const mode = document.getElementById('dabMode').value;
+  const V1 = +document.getElementById('sDabV1').value;
+  const nV2 = +document.getElementById('sDabV2').value;
+  const d0 = +document.getElementById('sDabD0').value;
+  const D1 = mode === 'tps' ? +document.getElementById('sDabD1').value : 0;
+  const Lk = +document.getElementById('sDabLk').value * 1e-6;
+  const fs = +document.getElementById('sDabFs').value * 1e3;
+
+  document.getElementById('vDabV1').textContent = V1;
+  document.getElementById('vDabV2').textContent = nV2;
+  document.getElementById('vDabD0').textContent = d0.toFixed(2);
+  document.getElementById('vDabD1').textContent = D1.toFixed(2);
+  document.getElementById('vDabLk').textContent = (Lk * 1e6).toFixed(0);
+  document.getElementById('vDabFs').textContent = (fs / 1e3).toFixed(0);
+
+  const M = nV2 / V1;
+  const Ts = 1 / fs;
+  const N = 400;
+  const dt = Ts / N;
+  const vab = new Float64Array(N);
+  const vcd = new Float64Array(N);
+  const iL = new Float64Array(N);
+
+  // Build bridge waveforms over 1 period theta in [0, 2) (half-period = 1)
+  for (let k = 0; k < N; k++) {
+    const th = (2 * k) / N; // 0..2
+    // Primary 3-level with inner shift D1 (0 in SPS)
+    const half = th < 1 ? 1 : -1;
+    const u = th < 1 ? th : th - 1;
+    vab[k] = (u >= D1 / 2 && u <= 1 - D1 / 2) ? half * V1 : 0;
+    // Secondary square wave shifted by d0
+    let th2 = (th - d0) % 2;
+    if (th2 < 0) th2 += 2;
+    vcd[k] = th2 < 1 ? nV2 : -nV2;
+  }
+  // Integrate di/dt = (vab - vcd) / Lk and remove DC offset
+  let cur = 0, sumI = 0;
+  for (let k = 0; k < N; k++) {
+    iL[k] = cur;
+    sumI += cur;
+    cur += ((vab[k] - vcd[k]) / Lk) * dt;
+  }
+  const meanI = sumI / N;
+  let Ipk = 0, Psum = 0, Pback = 0;
+  for (let k = 0; k < N; k++) {
+    iL[k] -= meanI;
+    if (Math.abs(iL[k]) > Ipk) Ipk = Math.abs(iL[k]);
+    const pInst = vab[k] * iL[k];
+    Psum += pInst;
+    if ((d0 >= 0 && pInst < 0) || (d0 < 0 && pInst > 0)) Pback += Math.abs(pInst);
+  }
+  const P = Psum / N;
+  // Check ZVS: primary turn-on at u = D1/2 (iL <= 0 for positive edge), secondary turn-on at th2 = 0 (iL >= 0)
+  const kPri = Math.round((D1 / 2) * (N / 2)) % N;
+  const kSec = ((Math.round((d0 < 0 ? d0 + 2 : d0) * (N / 2)) % N) + N) % N;
+  const zvsPri = iL[kPri] <= 0.15;
+  const zvsSec = iL[kSec] >= -0.15;
+
+  document.getElementById('kDabP').textContent = (P / 1000).toFixed(2) + ' kW';
+  document.getElementById('kDabM').textContent = M.toFixed(2);
+  document.getElementById('kDabIpk').textContent = Ipk.toFixed(1) + ' A';
+  const zEl = document.getElementById('kDabZvs');
+  if (zvsPri && zvsSec) { zEl.textContent = '全桥 ZVS ✓'; zEl.className = 'kpi-v ok'; }
+  else if (zvsPri || zvsSec) { zEl.textContent = '部分 ZVS ⚠'; zEl.className = 'kpi-v'; }
+  else { zEl.textContent = '硬开关 ✗'; zEl.className = 'kpi-v bad'; }
+
+  const cv = document.getElementById('cvDab');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Split: Left waveform (0..490), Right ZVS map (515..825)
+  const lx = 44, ly = 28, lw = 435, lh = 330;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(lx, ly, lw, lh);
+  const midY = ly + lh / 2;
+  ctx.strokeStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(lx, midY); ctx.lineTo(lx + lw, midY); ctx.stroke();
+
+  const vMax = Math.max(V1, nV2, 200) * 1.15;
+  const iMax = Math.max(Ipk * 1.2, 10);
+
+  // Plot vab
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let k = 0; k < N; k++) {
+    const x = lx + (k / (N - 1)) * lw;
+    const y = midY - (vab[k] / vMax) * (lh * 0.42);
+    k === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Plot vcd
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]); ctx.beginPath();
+  for (let k = 0; k < N; k++) {
+    const x = lx + (k / (N - 1)) * lw;
+    const y = midY - (vcd[k] / vMax) * (lh * 0.42);
+    k === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Plot iL
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let k = 0; k < N; k++) {
+    const x = lx + (k / (N - 1)) * lw;
+    const y = midY - (iL[k] / iMax) * (lh * 0.42);
+    k === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('单周期电压与移相电感电流波形 (0 → T_s)', lx + 6, ly - 8);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+  ctx.fillText('0', lx, ly + lh + 15);
+  ctx.fillText('T_s/2', lx + lw / 2 - 14, ly + lh + 15);
+  ctx.fillText('T_s', lx + lw - 16, ly + lh + 15);
+
+  // Right panel: (M, |d0|) ZVS boundary map
+  const rx = 525, ry = 28, rw = 295, rh = 330;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry, rw, rh);
+  // Shade hard-switching region under SPS curves: d < 0.5*(1-M) for M<1, d < 0.5*(1-1/M) for M>1
+  const mMin = 0.3, mMax = 2.0, dMax = 0.5;
+  const mx = m => rx + ((m - mMin) / (mMax - mMin)) * rw;
+  const dy = d => ry + rh - (d / dMax) * rh;
+
+  ctx.fillStyle = 'rgba(248,113,113,0.18)';
+  ctx.beginPath();
+  ctx.moveTo(mx(mMin), dy(0));
+  for (let i = 0; i <= 100; i++) {
+    const m = mMin + (i / 100) * (mMax - mMin);
+    const db = m < 1 ? 0.5 * (1 - m) : 0.5 * (1 - 1 / m);
+    ctx.lineTo(mx(m), dy(db));
+  }
+  ctx.lineTo(mx(mMax), dy(0));
+  ctx.closePath(); ctx.fill();
+
+  // Draw ZVS boundary curve
+  ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2.2; ctx.beginPath();
+  for (let i = 0; i <= 100; i++) {
+    const m = mMin + (i / 100) * (mMax - mMin);
+    const db = m < 1 ? 0.5 * (1 - m) : 0.5 * (1 - 1 / m);
+    i === 0 ? ctx.moveTo(mx(m), dy(db)) : ctx.lineTo(mx(m), dy(db));
+  }
+  ctx.stroke();
+
+  // M=1 vertical dashed line
+  ctx.strokeStyle = '#475569'; ctx.setLineDash([4, 4]); ctx.beginPath();
+  ctx.moveTo(mx(1), ry); ctx.lineTo(mx(1), ry + rh); ctx.stroke(); ctx.setLineDash([]);
+
+  // Plot operating point
+  const opM = Math.max(mMin, Math.min(mMax, M));
+  const opD = Math.min(dMax, Math.abs(d0));
+  ctx.fillStyle = '#a78bfa'; ctx.beginPath();
+  ctx.arc(mx(opM), dy(opD), 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('SPS 软开关 ZVS 边界图 (M vs |d₀|)', rx + 6, ry - 8);
+  ctx.fillStyle = '#34d399'; ctx.font = '11px sans-serif';
+  ctx.fillText('全桥 ZVS 软开关区', rx + 85, ry + 36);
+  ctx.fillStyle = '#f87171';
+  ctx.fillText('SPS 硬开关区', rx + 18, ry + rh - 18);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+  ctx.fillText('M=0.3', rx, ry + rh + 15);
+  ctx.fillText('M=1.0', mx(1) - 16, ry + rh + 15);
+  ctx.fillText('M=2.0', rx + rw - 32, ry + rh + 15);
+}
+
+['sDabV1','sDabV2','sDabD0','sDabD1','sDabLk','sDabFs'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawDab);
+});
+
+// =========================================================================
+// TAB 2: WPT SS/LCC Coupling Efficiency Curve
+// =========================================================================
+function setWptPreset(kind) {
+  if (kind === 'ev') {
+    document.getElementById('wptTopo').value = 'lcc';
+    document.getElementById('sWptK').value = 0.20;
+    document.getElementById('sWptQ').value = 240;
+    document.getElementById('sWptRL').value = 16;
+    document.getElementById('sWptF').value = 1.00;
+  } else if (kind === 'split') {
+    document.getElementById('wptTopo').value = 'ss';
+    document.getElementById('sWptK').value = 0.36;
+    document.getElementById('sWptQ').value = 260;
+    document.getElementById('sWptRL').value = 8;
+    document.getElementById('sWptF').value = 1.00;
+  } else {
+    document.getElementById('wptTopo').value = 'lcc';
+    document.getElementById('sWptK').value = 0.08;
+    document.getElementById('sWptQ').value = 220;
+    document.getElementById('sWptRL').value = 18;
+    document.getElementById('sWptF').value = 1.00;
+  }
+  drawWpt();
+}
+
+function wptMetrics(topo, k, Q0, RL, fRatio) {
+  const f0 = 85e3;
+  const w0 = 2 * Math.PI * f0;
+  const L = 100e-6;
+  const Rcoil = (w0 * L) / Q0;
+  const M = k * L;
+  const w = w0 * fRatio;
+  const xDetune = w * L - 1 / (w * (1 / (w0 * w0 * L)));
+  // Secondary impedance Z2 = (Rcoil + RL) + j*xDetune
+  const r2 = Rcoil + RL;
+  const z2Sq = r2 * r2 + xDetune * xDetune;
+  const wM2 = (w * M) * (w * M);
+  // Reflected impedance Zr = (wM)^2 / Z2
+  const zrRe = (wM2 * r2) / z2Sq;
+  const zrIm = -(wM2 * xDetune) / z2Sq;
+
+  let eta, pNorm;
+  if (topo === 'ss') {
+    const rIn = Rcoil + zrRe;
+    const xIn = xDetune + zrIm;
+    const zInSq = rIn * rIn + xIn * xIn;
+    eta = (zrRe / rIn) * (RL / r2);
+    // Normalized power for Vin = 100 V
+    const i1Sq = (100 * 100) / zInSq;
+    pNorm = i1Sq * zrRe * (RL / r2);
+  } else {
+    // Double-sided LCC maintains nearly constant coil current near resonance + extra comp loss ~0.4*Rcoil
+    const rComp = 0.45 * Rcoil;
+    const effDetune = xDetune * 0.45;
+    const r2L = Rcoil + rComp + RL;
+    const z2LSq = r2L * r2L + effDetune * effDetune;
+    const zrReL = (wM2 * r2L) / z2LSq;
+    eta = (zrReL / (Rcoil + rComp + zrReL)) * (RL / r2L);
+    pNorm = (zrReL / (1 + (fRatio - 1) * (fRatio - 1) * 18)) * 12;
+  }
+  const Ropt = Rcoil * Math.sqrt(1 + k * k * Q0 * Q0);
+  return { eta: Math.min(0.995, Math.max(0, eta)), pNorm, zrRe, Ropt, Rcoil };
+}
+
+function drawWpt() {
+  const topo = document.getElementById('wptTopo').value;
+  const k = +document.getElementById('sWptK').value;
+  const Q0 = +document.getElementById('sWptQ').value;
+  const RL = +document.getElementById('sWptRL').value;
+  const fR = +document.getElementById('sWptF').value;
+
+  document.getElementById('vWptK').textContent = k.toFixed(2);
+  document.getElementById('vWptQ').textContent = Q0;
+  document.getElementById('vWptRL').textContent = RL;
+  document.getElementById('vWptF').textContent = fR.toFixed(2);
+
+  const cur = wptMetrics(topo, k, Q0, RL, fR);
+  document.getElementById('kWptEta').textContent = (cur.eta * 100).toFixed(1) + ' %';
+  document.getElementById('kWptRopt').textContent = cur.Ropt.toFixed(1) + ' Ω';
+  document.getElementById('kWptZr').textContent = cur.zrRe.toFixed(1) + ' Ω';
+  const f0 = 85e3, w0 = 2 * Math.PI * f0, L = 100e-6;
+  const qLoad = (w0 * L) / (cur.Rcoil + RL);
+  const kc = 1 / qLoad;
+  const split = topo === 'ss' && k > kc * 1.15;
+  document.getElementById('kWptMode').textContent = topo === 'lcc' ? 'LCC 恒流防空载' : (split ? '过耦合频率分裂' : '欠/临界耦合 CC');
+
+  const cv = document.getElementById('cvWpt');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left chart: eta & Pnorm vs f/f0 (0.75..1.25)
+  const lx = 46, ly = 28, lw = 385, lh = 330;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(lx, ly, lw, lh);
+
+  const pts = 140;
+  let pMax = 1e-6;
+  const pArr = [], eArr = [];
+  for (let i = 0; i <= pts; i++) {
+    const fr = 0.75 + (i / pts) * 0.50;
+    const m = wptMetrics(topo, k, Q0, RL, fr);
+    pArr.push(m.pNorm); eArr.push(m.eta);
+    if (m.pNorm > pMax) pMax = m.pNorm;
+  }
+
+  // f/f0 = 1 dashed line
+  const x1 = lx + ((1.0 - 0.75) / 0.5) * lw;
+  ctx.strokeStyle = '#475569'; ctx.setLineDash([4, 4]); ctx.beginPath();
+  ctx.moveTo(x1, ly); ctx.lineTo(x1, ly + lh); ctx.stroke(); ctx.setLineDash([]);
+
+  // Pnorm curve
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.2; ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const x = lx + (i / pts) * lw;
+    const y = ly + lh - (pArr[i] / pMax) * (lh * 0.88);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Efficiency curve
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const x = lx + (i / pts) * lw;
+    const y = ly + lh - eArr[i] * (lh * 0.92);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Current frequency marker
+  const fx = lx + ((fR - 0.75) / 0.5) * lw;
+  const fy = ly + lh - cur.eta * (lh * 0.92);
+  ctx.fillStyle = '#f472b6'; ctx.beginPath(); ctx.arc(fx, fy, 6, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('频率响应：效率 η 与功率分裂特性 (f / f₀)', lx + 4, ly - 8);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+  ctx.fillText('0.75', lx, ly + lh + 15);
+  ctx.fillText('1.00 (f₀)', x1 - 24, ly + lh + 15);
+  ctx.fillText('1.25', lx + lw - 24, ly + lh + 15);
+
+  // Right chart: Efficiency vs coupling coefficient k (0.04..0.45)
+  const rx = 475, ry = 28, rw = 345, rh = 330;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry, rw, rh);
+
+  // Optimal load theoretical upper bound curve
+  ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4]); ctx.beginPath();
+  for (let i = 0; i <= 100; i++) {
+    const kk = 0.04 + (i / 100) * 0.41;
+    const kq = kk * Q0;
+    const etaMax = (kq * kq) / Math.pow(1 + Math.sqrt(1 + kq * kq), 2);
+    const x = rx + (i / 100) * rw;
+    const y = ry + rh - etaMax * (rh * 0.92);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Actual RL efficiency vs k
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 100; i++) {
+    const kk = 0.04 + (i / 100) * 0.41;
+    const m = wptMetrics(topo, kk, Q0, RL, fR);
+    const x = rx + (i / 100) * rw;
+    const y = ry + rh - m.eta * (rh * 0.92);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  const kx = rx + ((k - 0.04) / 0.41) * rw;
+  const ky = ry + rh - cur.eta * (rh * 0.92);
+  ctx.fillStyle = '#34d399'; ctx.beginPath(); ctx.arc(kx, ky, 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('耦合系数效率曲线 η(k) 与最优匹配上界', rx + 4, ry - 8);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+  ctx.fillText('k=0.04', rx, ry + rh + 15);
+  ctx.fillText('k=0.25', rx + rw * 0.5 - 18, ry + rh + 15);
+  ctx.fillText('k=0.45', rx + rw - 38, ry + rh + 15);
+}
+
+['sWptK','sWptQ','sWptRL','sWptF'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawWpt);
+});
+
+// =========================================================================
+// TAB 3: Quadrotor SE(3) Geometric Attitude & Trajectory Tracking (2D-XZ slice of SE(3))
+// =========================================================================
+let quadRunning = true;
+let quadState = { t: 0, x: 0, z: 0, vx: 0, vz: 0, th: 0, om: 0, trail: [], errHist: [], psiHist: [] };
+
+function resetQuad() {
+  const traj = document.getElementById('quadTraj').value;
+  quadState = {
+    t: 0,
+    x: traj === 'flip' ? -1.4 : 0,
+    z: traj === 'flip' ? -0.6 : 0,
+    vx: 0, vz: 0,
+    th: traj === 'flip' ? 2.44 : 0.15, // 140 deg inverted recovery!
+    om: 0,
+    trail: [], errHist: [], psiHist: []
+  };
+}
+
+function toggleQuad() {
+  quadRunning = !quadRunning;
+  document.getElementById('btnQuadRun').textContent = quadRunning ? '⏸ 暂停仿真' : '▶ 继续仿真';
+}
+
+function getQuadRef(t, traj) {
+  if (traj === 'fig8') {
+    const w = 1.15;
+    return {
+      xd: 2.1 * Math.sin(w * t),
+      zd: 1.05 * Math.sin(2 * w * t),
+      vxd: 2.1 * w * Math.cos(w * t),
+      vzd: 2.1 * w * Math.cos(2 * w * t),
+      axd: -2.1 * w * w * Math.sin(w * t),
+      azd: -4.2 * w * w * Math.sin(2 * w * t)
+    };
+  } else if (traj === 'circle') {
+    const w = 1.35;
+    return {
+      xd: 1.7 * Math.cos(w * t),
+      zd: 1.2 * Math.sin(w * t),
+      vxd: -1.7 * w * Math.sin(w * t),
+      vzd: 1.2 * w * Math.cos(w * t),
+      axd: -1.7 * w * w * Math.cos(w * t),
+      azd: -1.2 * w * w * Math.sin(w * t)
+    };
+  }
+  return { xd: 0.2, zd: 0.4, vxd: 0, vzd: 0, axd: 0, azd: 0 };
+}
+
+function stepQuad() {
+  const m = 1.2, g = 9.81, J = 0.028;
+  const kx = +document.getElementById('sQKx').value;
+  const kv = +document.getElementById('sQKv').value;
+  const kR = +document.getElementById('sQKr').value;
+  const kOm = Math.sqrt(4 * kR * J) * 0.85;
+  const wind = +document.getElementById('sQWind').value;
+  const traj = document.getElementById('quadTraj').value;
+
+  document.getElementById('vQKx').textContent = kx.toFixed(1);
+  document.getElementById('vQKv').textContent = kv.toFixed(1);
+  document.getElementById('vQKr').textContent = kR.toFixed(1);
+  document.getElementById('vQWind').textContent = wind.toFixed(1);
+
+  const sub = 6, dt = 0.016 / sub;
+  let lastF = m * g, lastPsi = 0, lastEx = 0;
+
+  for (let s = 0; s < sub; s++) {
+    const ref = getQuadRef(quadState.t, traj);
+    const ex = quadState.x - ref.xd;
+    const ez = quadState.z - ref.zd;
+    const evx = quadState.vx - ref.vxd;
+    const evz = quadState.vz - ref.vzd;
+
+    // Desired force vector F_d in world XZ (z upward)
+    const Fdx = -kx * ex - kv * evx + m * ref.axd;
+    const Fdz = -kx * ez - kv * evz + m * (g + ref.azd);
+    const Fnorm = Math.hypot(Fdx, Fdz);
+    const b3dx = Fdx / Math.max(Fnorm, 0.1);
+    const b3dz = Fdz / Math.max(Fnorm, 0.1);
+
+    // Body thrust axis b3 = [-sin(th), cos(th)]
+    const b3x = -Math.sin(quadState.th);
+    const b3z = Math.cos(quadState.th);
+
+    // Thrust projection f = F_d . b3 (clamped >= 0)
+    const f = Math.max(0, Math.min(35, Fdx * b3x + Fdz * b3z));
+    // Desired angle th_d such that [-sin(th_d), cos(th_d)] = [b3dx, b3dz]
+    const thd = Math.atan2(-b3dx, b3dz);
+    // Geometric SO(3) attitude error on S^1 subset: e_R = sin(th - th_d), Psi = 1 - cos(th - th_d)
+    const dth = quadState.th - thd;
+    const eR = Math.sin(dth);
+    const Psi = 1 - Math.cos(dth);
+
+    const tau = -kR * eR - kOm * quadState.om;
+
+    quadState.vx += ((f * b3x + wind) / m) * dt;
+    quadState.vz += ((f * b3z - m * g) / m) * dt;
+    quadState.x += quadState.vx * dt;
+    quadState.z += quadState.vz * dt;
+    quadState.om += (tau / J) * dt;
+    quadState.th += quadState.om * dt;
+    // Wrap th to [-pi, pi]
+    if (quadState.th > Math.PI) quadState.th -= 2 * Math.PI;
+    if (quadState.th < -Math.PI) quadState.th += 2 * Math.PI;
+    quadState.t += dt;
+
+    lastF = f; lastPsi = Psi; lastEx = Math.hypot(ex, ez);
+  }
+
+  quadState.trail.push([quadState.x, quadState.z]);
+  if (quadState.trail.length > 180) quadState.trail.shift();
+  quadState.errHist.push(lastEx);
+  quadState.psiHist.push(lastPsi);
+  if (quadState.errHist.length > 180) { quadState.errHist.shift(); quadState.psiHist.shift(); }
+
+  document.getElementById('kQEx').textContent = lastEx.toFixed(3) + ' m';
+  document.getElementById('kQPsi').textContent = lastPsi.toFixed(3);
+  document.getElementById('kQF').textContent = lastF.toFixed(1) + ' N';
+  document.getElementById('kQAng').textContent = (quadState.th * 180 / Math.PI).toFixed(1) + '°';
+
+  drawQuad(lastF);
+}
+
+function drawQuad(fThrust) {
+  const cv = document.getElementById('cvQuad');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left: 2D XZ flight arena (0..495)
+  const lx = 24, ly = 26, lw = 465, lh = 345;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(lx, ly, lw, lh);
+  const cx = lx + lw / 2, cy = ly + lh / 2, sc = 82;
+  const px = x => cx + x * sc;
+  const pz = z => cy - z * sc;
+
+  // Grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(lx, cy); ctx.lineTo(lx + lw, cy); ctx.moveTo(cx, ly); ctx.lineTo(cx, ly + lh); ctx.stroke();
+
+  // Reference trajectory preview
+  const traj = document.getElementById('quadTraj').value;
+  if (traj !== 'flip') {
+    ctx.strokeStyle = 'rgba(52,211,153,0.45)'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4]); ctx.beginPath();
+    for (let i = 0; i <= 140; i++) {
+      const r = getQuadRef((i / 140) * 6.283 / (traj === 'fig8' ? 1.15 : 1.35), traj);
+      i === 0 ? ctx.moveTo(px(r.xd), pz(r.zd)) : ctx.lineTo(px(r.xd), pz(r.zd));
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+  } else {
+    const r = getQuadRef(0, 'flip');
+    ctx.strokeStyle = '#34d399'; ctx.beginPath(); ctx.arc(px(r.xd), pz(r.zd), 7, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Actual trail
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.2; ctx.beginPath();
+  quadState.trail.forEach((p, i) => i === 0 ? ctx.moveTo(px(p[0]), pz(p[1])) : ctx.lineTo(px(p[0]), pz(p[1])));
+  ctx.stroke();
+
+  // Reference moving target dot
+  const refNow = getQuadRef(quadState.t, traj);
+  ctx.fillStyle = '#34d399'; ctx.beginPath(); ctx.arc(px(refNow.xd), pz(refNow.zd), 5, 0, Math.PI * 2); ctx.fill();
+
+  // Draw quadrotor rigid body
+  const qx = px(quadState.x), qz = pz(quadState.z);
+  const arm = 24;
+  const cosT = Math.cos(quadState.th), sinT = Math.sin(quadState.th);
+  // Body frame x-axis = [cosT, sinT] in XZ -> screen [cosT, -sinT]
+  const x1 = qx - arm * cosT, z1 = qz + arm * sinT;
+  const x2 = qx + arm * cosT, z2 = qz - arm * sinT;
+  ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x1, z1); ctx.lineTo(x2, z2); ctx.stroke();
+  ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(x1, z1, 4.5, 0, Math.PI * 2); ctx.arc(x2, z2, 4.5, 0, Math.PI * 2); ctx.fill();
+
+  // Thrust vector arrow along b3 = [-sinT, cosT] -> screen [-sinT, -cosT]
+  const fLen = 14 + fThrust * 2.2;
+  const tx = qx - fLen * sinT, tz = qz - fLen * cosT;
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(qx, qz); ctx.lineTo(tx, tz); ctx.stroke();
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('四旋翼 SE(3) 实时跟踪视图 (X-Z 平面)', lx + 4, ly - 8);
+
+  // Right: Real-time error traces
+  const rx = 515, ry = 26, rw = 305, rh = 345;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry, rw, rh);
+
+  // Plot ||e_x||
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.2; ctx.beginPath();
+  quadState.errHist.forEach((v, i) => {
+    const x = rx + (i / 179) * rw;
+    const y = ry + rh - Math.min(1, v / 2.5) * (rh * 0.9);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Plot Psi(R, Rd) in [0, 2]
+  ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 2.2; ctx.beginPath();
+  quadState.psiHist.forEach((v, i) => {
+    const x = rx + (i / 179) * rw;
+    const y = ry + rh - Math.min(1, v / 2.0) * (rh * 0.9);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px sans-serif';
+  ctx.fillText('误差收敛曲线：‖e_x‖ (青) 与 Ψ(R,R_d) (粉)', rx + 4, ry - 8);
+}
+
+function animLoop() {
+  if (activeTab === 2 && quadRunning) stepQuad();
+  requestAnimationFrame(animLoop);
+}
+
+drawDab();
+drawWpt();
+resetQuad();
+stepQuad();
+requestAnimationFrame(animLoop);
+</script>
+</body>
+</html>

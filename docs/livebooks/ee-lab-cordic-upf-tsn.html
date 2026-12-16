@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CORDIC 流水线、UPF 电源门控与 TSN 时间感知整形实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --panel: #0b1220;
+    --line: #334155;
+    --txt: #e2e8f0;
+    --muted: #94a3b8;
+    --acc: #14b8a6;
+    --acc2: #38bdf8;
+    --warn: #f59e0b;
+    --bad: #f43f5e;
+    --good: #34d399;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--txt);
+    padding: 18px;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .hdr h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(20, 184, 166, 0.16);
+    color: var(--acc);
+    border: 1px solid var(--acc);
+    font-weight: 600;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { border-color: var(--acc2); color: #fff; }
+  .tab.active {
+    background: rgba(20, 184, 166, 0.2);
+    border-color: var(--acc);
+    color: #5eead4;
+  }
+  .pane { display: none; }
+  .pane.active { display: grid; grid-template-columns: 330px 1fr; gap: 16px; }
+  @media (max-width: 920px) {
+    .pane.active { grid-template-columns: 1fr; }
+  }
+  .ctrl {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ctrl h2 { margin: 0 0 4px 0; font-size: 15px; color: #f8fafc; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #cbd5e1;
+  }
+  .field label span.val { color: var(--acc2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+  input[type="range"] { width: 100%; accent-color: var(--acc); cursor: pointer; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .btn {
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: #cbd5e1;
+    font-size: 12px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .btn:hover { border-color: var(--acc2); color: #fff; }
+  .btn.active { background: rgba(56, 189, 248, 0.2); border-color: var(--acc2); color: #7dd3fc; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .kpi .k { font-size: 11px; color: var(--muted); }
+  .kpi .v { font-size: 14px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; color: #f8fafc; }
+  .kpi .v.good { color: var(--good); }
+  .kpi .v.warn { color: var(--warn); }
+  .kpi .v.bad { color: var(--bad); }
+  .stage {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .note {
+    font-size: 12px;
+    line-height: 1.55;
+    color: #cbd5e1;
+    background: rgba(15, 23, 42, 0.7);
+    border-left: 3px solid var(--acc);
+    padding: 8px 10px;
+    border-radius: 0 6px 6px 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>CORDIC 流水线、UPF 电源门控与 TSN 时间感知整形实验室</h1>
+      <div class="sub">K-System EE Digital Hardware Wave 9 · 零依赖 HTML5 Canvas 交互仿真 (节点 241–247)</div>
+    </div>
+    <span class="badge">Zero-Dep Canvas Lab</span>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="cordic">1. CORDIC 迭代旋转与定点位宽误差</button>
+    <button class="tab" data-tab="upf">2. UPF 多电压域与电源门控漏电</button>
+    <button class="tab" data-tab="tsn">3. TSN IEEE 802.1Qbv 时间感知整形器</button>
+  </div>
+
+  <!-- ==================== TAB 1: CORDIC ==================== -->
+  <section id="pane-cordic" class="pane active">
+    <div class="ctrl">
+      <h2>CORDIC 流水线与定点参数</h2>
+      <div class="field">
+        <label>目标旋转角 θ <span class="val" id="v-angle">37.0°</span></label>
+        <input type="range" id="in-angle" min="-85" max="85" step="0.5" value="37" />
+      </div>
+      <div class="field">
+        <label>展开流水线级数 N <span class="val" id="v-stages">10 级</span></label>
+        <input type="range" id="in-stages" min="4" max="16" step="1" value="10" />
+      </div>
+      <div class="field">
+        <label>定点小数位宽 W_f (Q2.W_f) <span class="val" id="v-bits">10 bit</span></label>
+        <input type="range" id="in-bits" min="6" max="16" step="1" value="10" />
+      </div>
+      <div class="field">
+        <label>舍入模式</label>
+        <div class="btn-row" id="cordic-round-btns">
+          <button class="btn active" data-round="round">收敛舍入 (Round)</button>
+          <button class="btn" data-round="trunc">直接截断 (Trunc)</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">理想 cos θ / sin θ</div><div class="v" id="k-ideal">--</div></div>
+        <div class="kpi"><div class="k">定点 CORDIC 输出</div><div class="v" id="k-fxp">--</div></div>
+        <div class="kpi"><div class="k">向量绝对误差</div><div class="v good" id="k-err">--</div></div>
+        <div class="kpi"><div class="k">残余角度 |z_N|</div><div class="v" id="k-zres">--</div></div>
+        <div class="kpi"><div class="k">缩放增益 1/K_N</div><div class="v" id="k-gain">--</div></div>
+        <div class="kpi"><div class="k">等效量化 SQNR</div><div class="v good" id="k-sqnr">--</div></div>
+      </div>
+
+      <div class="note">
+        核心公式：xᵢ₊₁ = xᵢ − dᵢ·yᵢ·2⁻ⁱ，yᵢ₊₁ = yᵢ + dᵢ·xᵢ·2⁻ⁱ，zᵢ₊₁ = zᵢ − dᵢ·arctan(2⁻ⁱ)。
+        观察当小数位宽 W_f 过小时，即使增加级数 N，误差也会卡在量化噪声底（约 −6.02·W_f dB）无法继续下降。
+      </div>
+    </div>
+
+    <div class="stage">
+      <canvas id="cv-cordic" width="840" height="500"></canvas>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: UPF ==================== -->
+  <section id="pane-upf" class="pane">
+    <div class="ctrl">
+      <h2>UPF 多电压域与 MTCMOS 电源门控</h2>
+      <div class="field">
+        <label>可关断域电压 VDD_SW <span class="val" id="v-vddsw">0.80 V</span></label>
+        <input type="range" id="in-vddsw" min="0.65" max="1.10" step="0.05" value="0.80" />
+      </div>
+      <div class="field">
+        <label>常开域电压 VDD_AON <span class="val" id="v-vddaon">0.95 V</span></label>
+        <input type="range" id="in-vddaon" min="0.75" max="1.10" step="0.05" value="0.95" />
+      </div>
+      <div class="field">
+        <label>休眠占空比 (Sleep Duty) <span class="val" id="v-duty">70%</span></label>
+        <input type="range" id="in-duty" min="0" max="95" step="5" value="70" />
+      </div>
+      <div class="field">
+        <label>Header Switch 高阈值偏移 ΔV_th <span class="val" id="v-dvth">160 mV</span></label>
+        <input type="range" id="in-dvth" min="80" max="240" step="20" value="160" />
+      </div>
+      <div class="field">
+        <label>芯片结温 T_j <span class="val" id="v-temp">65 °C</span></label>
+        <input type="range" id="in-temp" min="25" max="105" step="5" value="65" />
+      </div>
+      <div class="field">
+        <label>UPF 电源状态机步进</label>
+        <div class="btn-row" id="upf-state-btns">
+          <button class="btn active" data-st="ACTIVE">ACTIVE</button>
+          <button class="btn" data-st="ISOLATE">ISOLATE</button>
+          <button class="btn" data-st="RETAIN">RETAIN</button>
+          <button class="btn" data-st="OFF">POWER_OFF</button>
+          <button class="btn" data-st="WAKE">WAKEUP</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">活跃态静态漏电</div><div class="v warn" id="k-lkon">--</div></div>
+        <div class="kpi"><div class="k">门控关断态漏电</div><div class="v good" id="k-lkoff">--</div></div>
+        <div class="kpi"><div class="k">平均静态节能</div><div class="v good" id="k-save">--</div></div>
+        <div class="kpi"><div class="k">盈亏平衡时间 BET</div><div class="v" id="k-bet">--</div></div>
+      </div>
+
+      <div class="note">
+        严格断电序列：Clock Gate → Assert ISO (钳位防 X 态) → Assert SAVE (气球锁存) → 断开 MTCMOS Header Switch。
+        跨 VDD_SW → VDD_AON 升压边界必须插入 Level Shifter 防止接收端 PMOS 产生直通撬棍电流。
+      </div>
+    </div>
+
+    <div class="stage">
+      <canvas id="cv-upf" width="840" height="500"></canvas>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: TSN 802.1Qbv ==================== -->
+  <section id="pane-tsn" class="pane">
+    <div class="ctrl">
+      <h2>TSN IEEE 802.1Qbv 时间感知整形器</h2>
+      <div class="field">
+        <label>门控周期 T_cycle <span class="val" id="v-tcyc">400 μs</span></label>
+        <input type="range" id="in-tcyc" min="200" max="1000" step="50" value="400" />
+      </div>
+      <div class="field">
+        <label>关键控制窗 (Queue 7 ST) <span class="val" id="v-stwin">25%</span></label>
+        <input type="range" id="in-stwin" min="10" max="50" step="5" value="25" />
+      </div>
+      <div class="field">
+        <label>尽力而为负载 (Queue 0 BE) <span class="val" id="v-beload">65%</span></label>
+        <input type="range" id="in-beload" min="10" max="90" step="5" value="65" />
+      </div>
+      <div class="field">
+        <label>保护带策略 (1 Gbps 链路)</label>
+        <div class="btn-row" id="tsn-gb-btns">
+          <button class="btn" data-gb="none">无保护带</button>
+          <button class="btn active" data-gb="std">标准 12.3 μs</button>
+          <button class="btn" data-gb="qbu">802.1Qbu 帧抢占 (1.1 μs)</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">ST 确定性抖动</div><div class="v good" id="k-jitter">--</div></div>
+        <div class="kpi"><div class="k">保护带带宽损耗</div><div class="v" id="k-gbloss">--</div></div>
+        <div class="kpi"><div class="k">ST 有效分配带宽</div><div class="v" id="k-stbw">--</div></div>
+        <div class="kpi"><div class="k">gPTP 硬件同步精度</div><div class="v good" id="k-gptp">±40 ns</div></div>
+      </div>
+
+      <div class="note">
+        IEEE 802.1Qbv 按周期性门控列表 (GCL) 控制出口队列开关。若无保护带，1500 B 普通长帧可能侵入关键控制窗造成高达 12.3 μs 的抖动；
+        开启 802.1Qbu 帧抢占后，可将保护带从 12.34 μs 压缩至约 1.1 μs，同时保证零侵入与高链路利用率。
+      </div>
+    </div>
+
+    <div class="stage">
+      <canvas id="cv-tsn" width="840" height="500"></canvas>
+    </div>
+  </section>
+</div>
+
+<script>
+(function() {
+  // Tab switching
+  const tabs = document.querySelectorAll('.tab');
+  const panes = document.querySelectorAll('.pane');
+  let activeTab = 'cordic';
+  tabs.forEach(t => {
+    t.addEventListener('click', () => {
+      tabs.forEach(x => x.classList.remove('active'));
+      panes.forEach(p => p.classList.remove('active'));
+      t.classList.add('active');
+      activeTab = t.dataset.tab;
+      document.getElementById('pane-' + activeTab).classList.add('active');
+      if (activeTab === 'cordic') drawCordic();
+      if (activeTab === 'upf') drawUpf();
+    });
+  });
+
+  // ==================== TAB 1: CORDIC ====================
+  const cvCordic = document.getElementById('cv-cordic');
+  const ctxC = cvCordic.getContext('2d');
+  let cordicRound = 'round';
+  document.querySelectorAll('#cordic-round-btns .btn').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#cordic-round-btns .btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      cordicRound = b.dataset.round;
+      drawCordic();
+    });
+  });
+
+  function quantize(v, scale, mode) {
+    if (mode === 'trunc') return Math.floor(v * scale) / scale;
+    return Math.round(v * scale) / scale;
+  }
+
+  function runCordic(deg, N, wf, mode) {
+    const rad = deg * Math.PI / 180;
+    const scale = Math.pow(2, wf);
+    let K = 1.0;
+    for (let i = 0; i < N; i++) K *= Math.sqrt(1 + Math.pow(2, -2 * i));
+    const invK = 1.0 / K;
+
+    let x = quantize(invK, scale, mode);
+    let y = 0;
+    let z = quantize(rad, scale, mode);
+
+    const traj = [{ x, y, z, err: Math.hypot(x - Math.cos(rad), y - Math.sin(rad)) }];
+    for (let i = 0; i < N; i++) {
+      const d = z >= 0 ? 1 : -1;
+      const shift = Math.pow(2, -i);
+      const xShift = quantize(x * shift, scale, mode);
+      const yShift = quantize(y * shift, scale, mode);
+      const atanQ = quantize(Math.atan(shift), scale, mode);
+      const nx = quantize(x - d * yShift, scale, mode);
+      const ny = quantize(y + d * xShift, scale, mode);
+      const nz = quantize(z - d * atanQ, scale, mode);
+      x = nx; y = ny; z = nz;
+      traj.push({ x, y, z, err: Math.hypot(x - Math.cos(rad), y - Math.sin(rad)) });
+    }
+    return { rad, invK, x, y, z, traj };
+  }
+
+  function drawCordic() {
+    const deg = parseFloat(document.getElementById('in-angle').value);
+    const N = parseInt(document.getElementById('in-stages').value, 10);
+    const wf = parseInt(document.getElementById('in-bits').value, 10);
+    document.getElementById('v-angle').textContent = deg.toFixed(1) + '°';
+    document.getElementById('v-stages').textContent = N + ' 级';
+    document.getElementById('v-bits').textContent = wf + ' bit';
+
+    const res = runCordic(deg, N, wf, cordicRound);
+    const idC = Math.cos(res.rad), idS = Math.sin(res.rad);
+    const absErr = Math.hypot(res.x - idC, res.y - idS);
+    const sqnr = absErr > 1e-9 ? -20 * Math.log10(absErr) : 99.9;
+
+    document.getElementById('k-ideal').textContent = idC.toFixed(4) + ' / ' + idS.toFixed(4);
+    document.getElementById('k-fxp').textContent = res.x.toFixed(4) + ' / ' + res.y.toFixed(4);
+    const errEl = document.getElementById('k-err');
+    errEl.textContent = absErr.toExponential(2);
+    errEl.className = 'v ' + (absErr < 1e-3 ? 'good' : absErr < 1e-2 ? 'warn' : 'bad');
+    document.getElementById('k-zres').textContent = (Math.abs(res.z) * 180 / Math.PI).toFixed(3) + '°';
+    document.getElementById('k-gain').textContent = res.invK.toFixed(6);
+    document.getElementById('k-sqnr').textContent = sqnr.toFixed(1) + ' dB';
+
+    const W = cvCordic.width, H = cvCordic.height;
+    ctxC.clearRect(0, 0, W, H);
+
+    // Left: Unit circle & micro-rotation trajectory
+    const cx = 230, cy = 250, R = 175;
+    ctxC.strokeStyle = '#1e293b';
+    ctxC.lineWidth = 1;
+    for (let g = -1; g <= 1; g += 0.5) {
+      ctxC.beginPath(); ctxC.moveTo(cx - R - 20, cy - g * R); ctxC.lineTo(cx + R + 20, cy - g * R); ctxC.stroke();
+      ctxC.beginPath(); ctxC.moveTo(cx + g * R, cy - R - 20); ctxC.lineTo(cx + g * R, cy + R + 20); ctxC.stroke();
+    }
+    ctxC.strokeStyle = '#475569';
+    ctxC.beginPath(); ctxC.arc(cx, cy, R, 0, Math.PI * 2); ctxC.stroke();
+    // Axes
+    ctxC.strokeStyle = '#64748b';
+    ctxC.beginPath(); ctxC.moveTo(cx - R - 18, cy); ctxC.lineTo(cx + R + 18, cy); ctxC.stroke();
+    ctxC.beginPath(); ctxC.moveTo(cx, cy - R - 18); ctxC.lineTo(cx, cy + R + 18); ctxC.stroke();
+
+    // Ideal vector
+    ctxC.strokeStyle = '#34d399';
+    ctxC.lineWidth = 2.5;
+    ctxC.beginPath(); ctxC.moveTo(cx, cy); ctxC.lineTo(cx + idC * R, cy - idS * R); ctxC.stroke();
+
+    // Micro-rotation steps
+    ctxC.strokeStyle = '#38bdf8';
+    ctxC.lineWidth = 1.6;
+    ctxC.beginPath();
+    res.traj.forEach((pt, idx) => {
+      const px = cx + pt.x * R, py = cy - pt.y * R;
+      if (idx === 0) ctxC.moveTo(px, py); else ctxC.lineTo(px, py);
+    });
+    ctxC.stroke();
+
+    res.traj.forEach((pt, idx) => {
+      const px = cx + pt.x * R, py = cy - pt.y * R;
+      ctxC.fillStyle = idx === res.traj.length - 1 ? '#f59e0b' : '#38bdf8';
+      ctxC.beginPath(); ctxC.arc(px, py, idx === res.traj.length - 1 ? 5.5 : 3, 0, Math.PI * 2); ctxC.fill();
+    });
+
+    // Final quantized vector
+    ctxC.strokeStyle = '#f59e0b';
+    ctxC.lineWidth = 2;
+    ctxC.setLineDash([5, 4]);
+    ctxC.beginPath(); ctxC.moveTo(cx, cy); ctxC.lineTo(cx + res.x * R, cy - res.y * R); ctxC.stroke();
+    ctxC.setLineDash([]);
+
+    ctxC.fillStyle = '#e2e8f0';
+    ctxC.font = 'bold 13px sans-serif';
+    ctxC.fillText('单位圆微旋转收敛轨迹', 55, 32);
+    ctxC.font = '11.5px sans-serif';
+    ctxC.fillStyle = '#34d399'; ctxC.fillText('— 理想浮点向量', 55, 470);
+    ctxC.fillStyle = '#38bdf8'; ctxC.fillText('● 各级迭代节点', 165, 470);
+    ctxC.fillStyle = '#f59e0b'; ctxC.fillText('-- 定点最终输出', 275, 470);
+
+    // Right: Log10 error convergence bar chart
+    const bx = 465, by = 60, bw = 340, bh = 370;
+    ctxC.fillStyle = '#0f172a';
+    ctxC.fillRect(bx, by, bw, bh);
+    ctxC.strokeStyle = '#334155';
+    ctxC.strokeRect(bx, by, bw, bh);
+
+    ctxC.fillStyle = '#e2e8f0';
+    ctxC.font = 'bold 13px sans-serif';
+    ctxC.fillText('逐级误差收敛 (dB = 20·log10|Error|)', bx + 12, by - 12);
+
+    // Grid lines (-100 dB to 0 dB)
+    ctxC.font = '10.5px monospace';
+    for (let db = 0; db >= -100; db -= 20) {
+      const yy = by + ((0 - db) / 100) * bh;
+      ctxC.strokeStyle = '#1e293b';
+      ctxC.beginPath(); ctxC.moveTo(bx, yy); ctxC.lineTo(bx + bw, yy); ctxC.stroke();
+      ctxC.fillStyle = '#94a3b8';
+      ctxC.fillText(db + ' dB', bx - 44, yy + 3);
+    }
+
+    // Quantization noise floor line
+    const floorDb = -(6.02 * wf + 1.76);
+    const floorY = by + Math.min(1, Math.max(0, -floorDb / 100)) * bh;
+    ctxC.strokeStyle = '#f43f5e';
+    ctxC.setLineDash([4, 4]);
+    ctxC.beginPath(); ctxC.moveTo(bx, floorY); ctxC.lineTo(bx + bw, floorY); ctxC.stroke();
+    ctxC.setLineDash([]);
+    ctxC.fillStyle = '#f43f5e';
+    ctxC.fillText('量化底噪 ≈ ' + floorDb.toFixed(1) + ' dB', bx + bw - 145, floorY - 6);
+
+    // Bars for each stage
+    const count = res.traj.length;
+    const barW = Math.max(8, (bw - 24) / count - 4);
+    res.traj.forEach((pt, idx) => {
+      const db = Math.max(-100, Math.min(0, pt.err > 1e-6 ? 20 * Math.log10(pt.err) : -100));
+      const barH = Math.max(2, ((100 + db) / 100) * bh);
+      const x0 = bx + 12 + idx * ((bw - 24) / count);
+      ctxC.fillStyle = idx === count - 1 ? '#14b8a6' : '#38bdf8';
+      ctxC.fillRect(x0, by + bh - barH, barW, barH);
+      ctxC.fillStyle = '#94a3b8';
+      ctxC.font = '10px monospace';
+      ctxC.fillText(idx, x0 + 2, by + bh + 14);
+    });
+    ctxC.fillStyle = '#94a3b8';
+    ctxC.font = '11px sans-serif';
+    ctxC.fillText('迭代级数 i', bx + bw / 2 - 28, by + bh + 32);
+  }
+
+  ['in-angle', 'in-stages', 'in-bits'].forEach(id => {
+    document.getElementById(id).addEventListener('input', drawCordic);
+  });
+
+  // ==================== TAB 2: UPF ====================
+  const cvUpf = document.getElementById('cv-upf');
+  const ctxU = cvUpf.getContext('2d');
+  let upfState = 'ACTIVE';
+  document.querySelectorAll('#upf-state-btns .btn').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#upf-state-btns .btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      upfState = b.dataset.st;
+      drawUpf();
+    });
+  });
+
+  function drawUpf() {
+    const vsw = parseFloat(document.getElementById('in-vddsw').value);
+    const vaon = parseFloat(document.getElementById('in-vddaon').value);
+    const duty = parseInt(document.getElementById('in-duty').value, 10);
+    const dvth = parseInt(document.getElementById('in-dvth').value, 10);
+    const temp = parseInt(document.getElementById('in-temp').value, 10);
+
+    document.getElementById('v-vddsw').textContent = vsw.toFixed(2) + ' V';
+    document.getElementById('v-vddaon').textContent = vaon.toFixed(2) + ' V';
+    document.getElementById('v-duty').textContent = duty + '%';
+    document.getElementById('v-dvth').textContent = dvth + ' mV';
+    document.getElementById('v-temp').textContent = temp + ' °C';
+
+    // Temperature & voltage leakage model
+    const tempFactor = Math.pow(2, (temp - 25) / 22);
+    const voltFactor = Math.pow(vsw / 0.8, 2.2);
+    const lkOn = 45 * tempFactor * voltFactor; // mW
+    const swing = 75 + (temp - 25) * 0.25; // mV/dec
+    const atten = Math.pow(10, dvth / swing);
+    const lkOff = lkOn / atten + 0.6; // + retention latch overhead
+    const avgLk = lkOn * (1 - duty / 100) + lkOff * (duty / 100);
+    const savePct = (1 - avgLk / lkOn) * 100;
+    const eOverhead = 28 * (vsw / 0.8) * (vsw / 0.8); // uJ
+    const betMs = eOverhead / Math.max(0.1, lkOn - lkOff);
+
+    document.getElementById('k-lkon').textContent = lkOn.toFixed(1) + ' mW';
+    document.getElementById('k-lkoff').textContent = lkOff.toFixed(2) + ' mW';
+    document.getElementById('k-save').textContent = savePct.toFixed(1) + '%';
+    document.getElementById('k-bet').textContent = betMs.toFixed(2) + ' ms';
+
+    const W = cvUpf.width, H = cvUpf.height;
+    ctxU.clearRect(0, 0, W, H);
+
+    // State booleans
+    const swOn = (upfState === 'ACTIVE' || upfState === 'ISOLATE' || upfState === 'RETAIN' || upfState === 'WAKE');
+    const isoOn = (upfState === 'ISOLATE' || upfState === 'RETAIN' || upfState === 'OFF' || upfState === 'WAKE');
+    const retOn = (upfState === 'RETAIN' || upfState === 'OFF');
+    const vvddVal = upfState === 'OFF' ? 0.0 : upfState === 'WAKE' ? vsw * 0.65 : vsw;
+    const needLS = Math.abs(vsw - vaon) >= 0.05;
+
+    // Header Switch box
+    ctxU.fillStyle = swOn ? 'rgba(52, 211, 153, 0.18)' : 'rgba(244, 63, 94, 0.18)';
+    ctxU.strokeStyle = swOn ? '#34d399' : '#f43f5e';
+    ctxU.lineWidth = 2;
+    ctxU.fillRect(60, 30, 290, 46);
+    ctxU.strokeRect(60, 30, 290, 46);
+    ctxU.fillStyle = '#f8fafc';
+    ctxU.font = 'bold 13px sans-serif';
+    ctxU.fillText('MTCMOS Header Switch (High-Vt PMOS)', 76, 51);
+    ctxU.font = '11.5px monospace';
+    ctxU.fillStyle = swOn ? '#34d399' : '#f43f5e';
+    ctxU.fillText('VDD=' + vsw.toFixed(2) + 'V -> VVDD=' + vvddVal.toFixed(2) + 'V [' + (swOn ? 'ON' : 'OFF') + ']', 76, 68);
+
+    // Switchable Power Domain
+    ctxU.fillStyle = upfState === 'OFF' ? 'rgba(30, 41, 59, 0.4)' : 'rgba(56, 189, 248, 0.12)';
+    ctxU.strokeStyle = upfState === 'OFF' ? '#475569' : '#38bdf8';
+    ctxU.lineWidth = 2;
+    ctxU.fillRect(40, 100, 330, 195);
+    ctxU.strokeRect(40, 100, 330, 195);
+    ctxU.fillStyle = '#7dd3fc';
+    ctxU.font = 'bold 14px sans-serif';
+    ctxU.fillText('可关断电源域 PD_NPU (VVDD=' + vvddVal.toFixed(2) + 'V)', 56, 124);
+
+    // Combinational logic block
+    ctxU.fillStyle = upfState === 'OFF' ? '#0f172a' : '#1e293b';
+    ctxU.strokeStyle = '#64748b';
+    ctxU.fillRect(60, 142, 130, 68);
+    ctxU.strokeRect(60, 142, 130, 68);
+    ctxU.fillStyle = upfState === 'OFF' ? '#64748b' : '#e2e8f0';
+    ctxU.font = '12px sans-serif';
+    ctxU.fillText('核心计算逻辑', 85, 172);
+    ctxU.font = '11px monospace';
+    ctxU.fillText(upfState === 'OFF' ? 'Output: X (浮空)' : 'Active / Idle', 72, 194);
+
+    // Retention Flip-Flop
+    ctxU.fillStyle = retOn ? 'rgba(167, 139, 250, 0.25)' : '#1e293b';
+    ctxU.strokeStyle = retOn ? '#a78bfa' : '#64748b';
+    ctxU.fillRect(210, 142, 140, 68);
+    ctxU.strokeRect(210, 142, 140, 68);
+    ctxU.fillStyle = '#e2e8f0';
+    ctxU.font = '12px sans-serif';
+    ctxU.fillText('保持寄存器 (RFF)', 228, 168);
+    ctxU.font = '11px monospace';
+    ctxU.fillStyle = retOn ? '#c4b5fd' : '#94a3b8';
+    ctxU.fillText(retOn ? 'Balloon: SAVED' : 'Balloon: IDLE', 228, 190);
+
+    // Connection line from PD_NPU to PD_AON
+    ctxU.strokeStyle = upfState === 'OFF' ? '#f43f5e' : '#38bdf8';
+    ctxU.lineWidth = 2.5;
+    ctxU.beginPath(); ctxU.moveTo(350, 245); ctxU.lineTo(480, 245); ctxU.stroke();
+
+    // Isolation + Level Shifter Boundary
+    ctxU.fillStyle = isoOn ? 'rgba(245, 158, 11, 0.22)' : 'rgba(20, 184, 166, 0.16)';
+    ctxU.strokeStyle = isoOn ? '#f59e0b' : '#14b8a6';
+    ctxU.fillRect(386, 212, 108, 66);
+    ctxU.strokeRect(386, 212, 108, 66);
+    ctxU.fillStyle = '#f8fafc';
+    ctxU.font = 'bold 11.5px sans-serif';
+    ctxU.fillText('ISO + LS 单元', 398, 234);
+    ctxU.font = '10.5px monospace';
+    ctxU.fillStyle = isoOn ? '#fbbf24' : '#5eead4';
+    ctxU.fillText(isoOn ? 'CLAMP = 0' : 'PASS THRU', 402, 252);
+    ctxU.fillStyle = needLS ? '#7dd3fc' : '#94a3b8';
+    ctxU.fillText(needLS ? vsw.toFixed(2) + '→' + vaon.toFixed(2) + 'V' : '同压域', 402, 268);
+
+    // Always-On Domain
+    ctxU.fillStyle = 'rgba(20, 184, 166, 0.12)';
+    ctxU.strokeStyle = '#14b8a6';
+    ctxU.lineWidth = 2;
+    ctxU.fillRect(510, 100, 290, 195);
+    ctxU.strokeRect(510, 100, 290, 195);
+    ctxU.fillStyle = '#5eead4';
+    ctxU.font = 'bold 14px sans-serif';
+    ctxU.fillText('常开电源域 PD_AON (' + vaon.toFixed(2) + 'V)', 530, 124);
+    ctxU.fillStyle = '#e2e8f0';
+    ctxU.font = '12px sans-serif';
+    ctxU.fillText('• PMC 电源管理状态机', 530, 160);
+    ctxU.fillText('• 常开总线互连与中断唤醒', 530, 184);
+    ctxU.fillText('• 接收信号状态: ' + (isoOn ? '安全钳位 0 (无 X 态)' : '正常接收有效数据'), 530, 216);
+    ctxU.fillStyle = '#94a3b8';
+    ctxU.font = '11px monospace';
+    ctxU.fillText('Current UPF State: ' + upfState, 530, 265);
+
+    // Bottom: UPF Sequencing Waveform & Leakage Bar
+    const wy = 325, wh = 150;
+    ctxU.fillStyle = '#0f172a';
+    ctxU.fillRect(40, wy, 480, wh);
+    ctxU.strokeStyle = '#334155';
+    ctxU.strokeRect(40, wy, 480, wh);
+    ctxU.fillStyle = '#e2e8f0';
+    ctxU.font = 'bold 12px sans-serif';
+    ctxU.fillText('UPF 断电/唤醒标准时序波形 (当前高亮: ' + upfState + ')', 52, wy + 20);
+
+    const sigs = [
+      { name: 'ISO_EN', color: '#f59e0b', vals: [0, 1, 1, 1, 1] },
+      { name: 'RET_SAVE', color: '#a78bfa', vals: [0, 0, 1, 1, 0] },
+      { name: 'PWR_SW', color: '#34d399', vals: [1, 1, 1, 0, 1] },
+      { name: 'VVDD', color: '#38bdf8', vals: [1, 1, 1, 0, 0.7] }
+    ];
+    const stIdx = ['ACTIVE', 'ISOLATE', 'RETAIN', 'OFF', 'WAKE'].indexOf(upfState);
+    const colW = 76, sx0 = 120;
+    // Highlight current state column
+    ctxU.fillStyle = 'rgba(56, 189, 248, 0.12)';
+    ctxU.fillRect(sx0 + stIdx * colW, wy + 28, colW, 114);
+
+    sigs.forEach((sg, r) => {
+      const yBase = wy + 52 + r * 26;
+      ctxU.fillStyle = sg.color;
+      ctxU.font = '11px monospace';
+      ctxU.fillText(sg.name, 52, yBase + 2);
+      ctxU.strokeStyle = sg.color;
+      ctxU.lineWidth = 2;
+      ctxU.beginPath();
+      sg.vals.forEach((v, c) => {
+        const x1 = sx0 + c * colW;
+        const x2 = x1 + colW;
+        const yy = yBase + 4 - v * 14;
+        if (c === 0) ctxU.moveTo(x1, yy); else ctxU.lineTo(x1, yy);
+        ctxU.lineTo(x2, yy);
+      });
+      ctxU.stroke();
+    });
+
+    // Bottom Right: Leakage Comparison Bar Chart
+    const lx = 540, lw = 260;
+    ctxU.fillStyle = '#0f172a';
+    ctxU.fillRect(lx, wy, lw, wh);
+    ctxU.strokeStyle = '#334155';
+    ctxU.strokeRect(lx, wy, lw, wh);
+    ctxU.fillStyle = '#e2e8f0';
+    ctxU.font = 'bold 12px sans-serif';
+    ctxU.fillText('静态漏电功耗对比 (mW)', lx + 12, wy + 20);
+
+    const maxP = Math.max(lkOn, 10);
+    const bars = [
+      { label: '无门控常开', val: lkOn, col: '#f43f5e' },
+      { label: '加权平均', val: avgLk, col: '#f59e0b' },
+      { label: '门控关断态', val: lkOff, col: '#34d399' }
+    ];
+    bars.forEach((b, i) => {
+      const by0 = wy + 42 + i * 34;
+      const bw0 = Math.max(4, (b.val / maxP) * 145);
+      ctxU.fillStyle = '#cbd5e1';
+      ctxU.font = '11px sans-serif';
+      ctxU.fillText(b.label, lx + 12, by0 + 14);
+      ctxU.fillStyle = b.col;
+      ctxU.fillRect(lx + 86, by0 + 2, bw0, 16);
+      ctxU.fillStyle = '#f8fafc';
+      ctxU.font = '10.5px monospace';
+      ctxU.fillText(b.val.toFixed(1), lx + 92 + bw0, by0 + 14);
+    });
+  }
+
+  ['in-vddsw', 'in-vddaon', 'in-duty', 'in-dvth', 'in-temp'].forEach(id => {
+    document.getElementById(id).addEventListener('input', drawUpf);
+  });
+
+  // ==================== TAB 3: TSN 802.1Qbv ====================
+  const cvTsn = document.getElementById('cv-tsn');
+  const ctxT = cvTsn.getContext('2d');
+  let gbMode = 'std';
+  let tsnPhase = 0;
+  document.querySelectorAll('#tsn-gb-btns .btn').forEach(b => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#tsn-gb-btns .btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      gbMode = b.dataset.gb;
+      drawTsn();
+    });
+  });
+
+  function drawTsn() {
+    const tCyc = parseInt(document.getElementById('in-tcyc').value, 10);
+    const stPct = parseInt(document.getElementById('in-stwin').value, 10);
+    const beLoad = parseInt(document.getElementById('in-beload').value, 10);
+
+    document.getElementById('v-tcyc').textContent = tCyc + ' μs';
+    document.getElementById('v-stwin').textContent = stPct + '%';
+    document.getElementById('v-beload').textContent = beLoad + '%';
+
+    const gbUs = gbMode === 'none' ? 0 : gbMode === 'std' ? 12.34 : 1.1;
+    const stUs = tCyc * stPct / 100;
+    const gbLossPct = (gbUs / tCyc) * 100;
+    const jitterUs = gbMode === 'none' ? (12.34 * (beLoad / 100)).toFixed(2) + ' μs (超标)' : '0.08 μs (确定)';
+    const stBwMbps = (1000 * stPct / 100).toFixed(0) + ' Mbps';
+
+    const jitEl = document.getElementById('k-jitter');
+    jitEl.textContent = jitterUs;
+    jitEl.className = 'v ' + (gbMode === 'none' ? 'bad' : 'good');
+    document.getElementById('k-gbloss').textContent = gbLossPct.toFixed(2) + '% (' + gbUs.toFixed(1) + ' μs)';
+    document.getElementById('k-stbw').textContent = stBwMbps;
+
+    const W = cvTsn.width, H = cvTsn.height;
+    ctxT.clearRect(0, 0, W, H);
+
+    const x0 = 95, y0 = 55, gw = 710;
+    ctxT.fillStyle = '#e2e8f0';
+    ctxT.font = 'bold 13.5px sans-serif';
+    ctxT.fillText('IEEE 802.1Qbv 门控列表 (GCL) 时间轴 · 周期 T_cycle = ' + tCyc + ' μs (展示 2 个周期)', x0, 30);
+
+    const rows = [
+      { name: 'Q7 控制(ST)', col: '#34d399', y: y0 + 18, h: 52 },
+      { name: 'Q4 传感(AVB)', col: '#38bdf8', y: y0 + 96, h: 52 },
+      { name: 'Q0 普通(BE)', col: '#a78bfa', y: y0 + 174, h: 52 },
+      { name: '出口物理链路', col: '#f59e0b', y: y0 + 275, h: 72 }
+    ];
+
+    const cycW = gw / 2;
+    const stW = cycW * (stPct / 100);
+    const avbW = cycW * 0.25;
+    const gbW = cycW * (gbUs / tCyc);
+    const beW = Math.max(10, cycW - stW - avbW - gbW);
+
+    rows.forEach(r => {
+      ctxT.fillStyle = '#cbd5e1';
+      ctxT.font = 'bold 11.5px sans-serif';
+      ctxT.fillText(r.name, 14, r.y + r.h / 2 + 4);
+      ctxT.fillStyle = '#0f172a';
+      ctxT.fillRect(x0, r.y, gw, r.h);
+      ctxT.strokeStyle = '#334155';
+      ctxT.strokeRect(x0, r.y, gw, r.h);
+    });
+
+    // Draw 2 cycles
+    for (let c = 0; c < 2; c++) {
+      const cx0 = x0 + c * cycW;
+      // Cycle boundary
+      ctxT.strokeStyle = '#475569';
+      ctxT.setLineDash([4, 4]);
+      ctxT.beginPath(); ctxT.moveTo(cx0, y0); ctxT.lineTo(cx0, y0 + 360); ctxT.stroke();
+      ctxT.setLineDash([]);
+
+      // Q7 Open
+      ctxT.fillStyle = 'rgba(52, 211, 153, 0.30)';
+      ctxT.fillRect(cx0, rows[0].y + 4, stW, rows[0].h - 8);
+      ctxT.fillStyle = '#6ee7b7'; ctxT.font = '11px monospace';
+      ctxT.fillText('OPEN (' + stUs.toFixed(0) + 'μs)', cx0 + 6, rows[0].y + 30);
+
+      // Q4 Open
+      ctxT.fillStyle = 'rgba(56, 189, 248, 0.28)';
+      ctxT.fillRect(cx0 + stW, rows[1].y + 4, avbW, rows[1].h - 8);
+      ctxT.fillStyle = '#7dd3fc';
+      ctxT.fillText('OPEN', cx0 + stW + 8, rows[1].y + 30);
+
+      // Q0 Open
+      ctxT.fillStyle = 'rgba(167, 139, 250, 0.28)';
+      ctxT.fillRect(cx0 + stW + avbW, rows[2].y + 4, beW, rows[2].h - 8);
+      ctxT.fillStyle = '#c4b5fd';
+      ctxT.fillText('OPEN', cx0 + stW + avbW + 8, rows[2].y + 30);
+
+      // Guard band
+      if (gbW > 0.5) {
+        const gx = cx0 + cycW - gbW;
+        ctxT.fillStyle = 'rgba(244, 63, 94, 0.35)';
+        ctxT.fillRect(gx, rows[2].y + 4, gbW, rows[2].h - 8);
+        ctxT.fillRect(gx, rows[3].y + 4, gbW, rows[3].h - 8);
+        ctxT.fillStyle = '#fda4af';
+        ctxT.font = '10px monospace';
+        ctxT.fillText('GB', gx + 2, rows[2].y + 30);
+      }
+
+      // Egress wire frames
+      const ey = rows[3].y + 10, eh = rows[3].h - 20;
+      const overrun = (gbMode === 'none') ? Math.min(stW * 0.45, cycW * (12.34 / tCyc) * (beLoad / 100)) : 0;
+
+      // If no guard band, show BE overrun colliding into ST start on cycle 1
+      if (c === 1 && overrun > 1) {
+        ctxT.fillStyle = '#f43f5e';
+        ctxT.fillRect(cx0, ey, overrun, eh);
+        ctxT.fillStyle = '#fff'; ctxT.font = '10px monospace';
+        ctxT.fillText('BE侵入!', cx0 + 2, ey + 30);
+      }
+
+      // ST frame
+      ctxT.fillStyle = '#10b981';
+      ctxT.fillRect(cx0 + (c === 1 ? overrun : 0) + 2, ey, Math.max(12, stW - 6), eh);
+      ctxT.fillStyle = '#06281e'; ctxT.font = 'bold 11px monospace';
+      ctxT.fillText('ST控制帧', cx0 + (c === 1 ? overrun : 0) + 6, ey + 30);
+
+      // AVB frame
+      ctxT.fillStyle = '#0284c7';
+      ctxT.fillRect(cx0 + stW + 4, ey, avbW - 8, eh);
+      ctxT.fillStyle = '#e0f2fe';
+      ctxT.fillText('LiDAR/相机', cx0 + stW + 8, ey + 30);
+
+      // BE frames (scaled by beLoad)
+      const beDrawW = (beW - 8) * (beLoad / 100);
+      ctxT.fillStyle = '#7c3aed';
+      ctxT.fillRect(cx0 + stW + avbW + 4, ey, beDrawW, eh);
+      if (beDrawW > 36) {
+        ctxT.fillStyle = '#ede9fe';
+        ctxT.fillText('BE流量', cx0 + stW + avbW + 8, ey + 30);
+      }
+    }
+
+    // Animated time cursor
+    const cursorX = x0 + (tsnPhase % gw);
+    ctxT.strokeStyle = '#fbbf24';
+    ctxT.lineWidth = 2;
+    ctxT.beginPath(); ctxT.moveTo(cursorX, y0 + 10); ctxT.lineTo(cursorX, y0 + 355); ctxT.stroke();
+
+    // Legend
+    ctxT.fillStyle = '#94a3b8';
+    ctxT.font = '12px sans-serif';
+    ctxT.fillText('底部实时扫描线表示 gPTP 硬件时钟推进；切换保护带策略可直观对比 BE 帧对 Q7 关键控制窗的侵入抖动。', x0, H - 22);
+  }
+
+  ['in-tcyc', 'in-stwin', 'in-beload'].forEach(id => {
+    document.getElementById(id).addEventListener('input', drawTsn);
+  });
+
+  function animate() {
+    if (activeTab === 'tsn') {
+      tsnPhase = (tsnPhase + 2.2) % 710;
+      drawTsn();
+    }
+    requestAnimationFrame(animate);
+  }
+
+  // Initial render
+  drawCordic();
+  drawUpf();
+  drawTsn();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

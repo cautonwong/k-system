@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>雷达脉冲压缩、SDR IQ/CIC 与 GNSS 捕获/ROC 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --acc:#38bdf8; --acc2:#34d399; --warn:#fbbf24; --err:#f87171; --purp:#a78bfa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1220px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .canvas-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media(max-width:720px){ .canvas-grid{ grid-template-columns:1fr; } }
+  canvas { width:100%; height:340px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:11px; }
+  .btn { padding:6px 11px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; transition:all .12s; }
+  .btn.active, .btn:hover { background:var(--acc2); color:#0f172a; border-color:var(--acc2); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <h1>雷达脉冲压缩、SDR IQ/CIC 与 GNSS 捕获/ROC 实验室</h1>
+    <span class="badge">KP 331–337 · Wave 8 Zero-Dep Livebook</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="radar">1. LFM 脉冲压缩与 CFAR 恒虚警检测</button>
+    <button class="tab" data-tab="sdr">2. SDR 零中频 IQ 不平衡与 CIC-半带抽取</button>
+    <button class="tab" data-tab="gnss">3. GNSS C/A 码二维捕获与 NP ROC 曲线</button>
+  </div>
+
+  <!-- TAB 1: LFM PULSE COMPRESSION & CFAR -->
+  <div class="panel active" id="panel-radar">
+    <div class="card">
+      <div class="ctrl">
+        <label><span>时宽带宽积 BT（脉冲压缩比）</span><b id="r-bt-val">40</b></label>
+        <input id="r-bt" type="range" min="10" max="120" step="5" value="40" />
+      </div>
+      <div class="ctrl">
+        <label><span>目标输入信噪比 SNR (dB)</span><b id="r-snr-val">14 dB</b></label>
+        <input id="r-snr" type="range" min="4" max="26" step="1" value="14" />
+      </div>
+      <div class="ctrl">
+        <label><span>CFAR 恒虚警率 log₁₀(P_fa)</span><b id="r-pfa-val">10⁻⁴</b></label>
+        <input id="r-pfa" type="range" min="-6" max="-2" step="0.5" value="-4" />
+      </div>
+      <div class="ctrl">
+        <label><span>CFAR 参考单元数 N（单侧 N/2）</span><b id="r-ncell-val">16</b></label>
+        <input id="r-ncell" type="range" min="8" max="32" step="4" value="16" />
+      </div>
+      <div class="btn-row">
+        <button class="btn active" id="r-win-rect">矩形窗 (−13.2 dB)</button>
+        <button class="btn" id="r-win-ham">Hamming 加权 (−42 dB)</button>
+        <button class="btn" id="r-reseed">刷新噪声样本</button>
+      </div>
+      <div class="note">
+        <b>物理直觉 (KP 331)：</b>LFM 匹配滤波将长脉冲能量压缩至 1/B 窄主瓣，获得 10·log₁₀(BT) dB 脉压增益。矩形窗第一旁瓣固定在 −13.26 dB，易掩盖邻近弱目标；施加 Hamming 窗可将旁瓣压至 −42 dB 以下（代价约 1.34 dB 失配损失）。右侧展示 CA-CFAR 自适应门限 T = α·Z 在阶跃杂波与双目标场景下的实时检出。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">脉压处理增益</div><div class="kpi-v" id="r-kpi-gain">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">第一旁瓣电平 PSLR</div><div class="kpi-v" id="r-kpi-pslr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CA-CFAR 乘子 α</div><div class="kpi-v" id="r-kpi-alpha">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">检出目标数</div><div class="kpi-v" id="r-kpi-det">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cv-lfm" width="520" height="340"></canvas>
+        <canvas id="cv-cfar" width="520" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>LFM 脉压包络 / 距离像 (dB)</span>
+        <span><i class="dot" style="background:#fbbf24"></i>CA-CFAR 自适应门限</span>
+        <span><i class="dot" style="background:#34d399"></i>检出目标峰值</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: SDR IQ IMBALANCE & CIC-HALFBAND -->
+  <div class="panel" id="panel-sdr">
+    <div class="card">
+      <div class="ctrl">
+        <label><span>IQ 幅度失衡 ε (%)</span><b id="s-eps-val">4.0%</b></label>
+        <input id="s-eps" type="range" min="0" max="15" step="0.5" value="4.0" />
+      </div>
+      <div class="ctrl">
+        <label><span>IQ 正交相位误差 φ (°)</span><b id="s-phi-val">4.0°</b></label>
+        <input id="s-phi" type="range" min="0" max="15" step="0.5" value="4.0" />
+      </div>
+      <div class="ctrl">
+        <label><span>CIC 滤波器级数 N</span><b id="s-cicn-val">4</b></label>
+        <input id="s-cicn" type="range" min="1" max="6" step="1" value="4" />
+      </div>
+      <div class="ctrl">
+        <label><span>CIC 抽取倍率 R</span><b id="s-cicr-val">8</b></label>
+        <input id="s-cicr" type="range" min="2" max="16" step="2" value="8" />
+      </div>
+      <div class="btn-row">
+        <button class="btn active" id="s-cal-off">未校准 (Raw IQ)</button>
+        <button class="btn" id="s-cal-on">启用盲 IQ 矩阵校准</button>
+      </div>
+      <div class="note">
+        <b>物理直觉 (KP 332)：</b>零中频 SDR 的幅度/相位失衡产生共轭项 β·x*(t)，在负频率 −f₀ 处激发强镜像干扰，镜像抑制比 IRR ≈ 1/[(ε/2)²+(φ/2)²]。右侧展示无乘法器 CIC 的 sinc^N 阻带零点与通带滚降，以及级联半带 + 逆 sinc 补偿 FIR (CFIR) 后的平坦通带响应。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">镜像抑制比 IRR</div><div class="kpi-v" id="s-kpi-irr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CIC 第一旁瓣衰减</div><div class="kpi-v" id="s-kpi-sl">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CIC 通带边缘滚降</div><div class="kpi-v" id="s-kpi-droop">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CIC 位宽增长</div><div class="kpi-v" id="s-kpi-bits">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cv-iq" width="520" height="340"></canvas>
+        <canvas id="cv-cic" width="520" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>期望信号 / CIC 响应</span>
+        <span><i class="dot" style="background:#f87171"></i>IQ 镜像干扰分量</span>
+        <span><i class="dot" style="background:#34d399"></i>CIC + 半带 + CFIR 补偿后总响应</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: GNSS 2D ACQUISITION & ROC CURVE -->
+  <div class="panel" id="panel-gnss">
+    <div class="card">
+      <div class="ctrl">
+        <label><span>码相位真值 τ₀ (chips)</span><b id="g-tau-val">412</b></label>
+        <input id="g-tau" type="range" min="100" max="900" step="16" value="412" />
+      </div>
+      <div class="ctrl">
+        <label><span>多普勒频偏真值 f_d (Hz)</span><b id="g-fd-val">+1500 Hz</b></label>
+        <input id="g-fd" type="range" min="-4000" max="4000" step="250" value="1500" />
+      </div>
+      <div class="ctrl">
+        <label><span>检测信噪比参数 d = √(2E/N₀)</span><b id="g-d-val">2.4</b></label>
+        <input id="g-d" type="range" min="0.5" max="4.5" step="0.1" value="2.4" />
+      </div>
+      <div class="ctrl">
+        <label><span>NP 归一化判决门限 γ/σ</span><b id="g-gam-val">1.60</b></label>
+        <input id="g-gam" type="range" min="-1.0" max="4.0" step="0.05" value="1.60" />
+      </div>
+      <div class="note">
+        <b>物理直觉 (KP 335 &amp; 336)：</b>GNSS 接收机通过 FFT 并行码相位算法在“码相位 × 多普勒”二维网格搜索唯一尖锐相关峰（多普勒剖面服从 sinc(π·Δf·T_coh)）。右侧遵循 Neyman-Pearson 引理绘制不同偏向系数 d 的 ROC 曲线（P_D vs P_FA），拖动门限 γ 可直观观察工作点沿凸 ROC 曲线滑动及 P_FA/P_D 权衡。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">捕获网格峰值位置</div><div class="kpi-v" id="g-kpi-peak">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前虚警概率 P_FA</div><div class="kpi-v" id="g-kpi-pfa">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前检测概率 P_D</div><div class="kpi-v" id="g-kpi-pd">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">ROC 曲线下面积 AUC</div><div class="kpi-v" id="g-kpi-auc">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cv-gnss" width="520" height="340"></canvas>
+        <canvas id="cv-roc" width="520" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>当前 d 对应 ROC 曲线</span>
+        <span><i class="dot" style="background:#fbbf24"></i>当前门限 γ 工作点 (P_FA, P_D)</span>
+        <span><i class="dot" style="background:#34d399"></i>参考 ROC 曲线族 (d=1, 2, 3)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // Tab switching
+  const tabs = document.querySelectorAll('.tab');
+  const panels = document.querySelectorAll('.panel');
+  tabs.forEach(t => t.addEventListener('click', () => {
+    tabs.forEach(x => x.classList.remove('active'));
+    panels.forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    document.getElementById('panel-' + t.dataset.tab).classList.add('active');
+    renderAll();
+  }));
+
+  // Deterministic PRNG for repeatable radar clutter/noise
+  let seed = 1337;
+  function rand() {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function erf(x) {
+    const s = x < 0 ? -1 : 1;
+    x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    const y = 1 - (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592)*t * Math.exp(-x*x);
+    return s * y;
+  }
+  function qfunc(x) { return 0.5 * (1 - erf(x / Math.SQRT2)); }
+  function sinc(x) { return Math.abs(x) < 1e-9 ? 1.0 : Math.sin(Math.PI * x) / (Math.PI * x); }
+
+  // =========================================================================
+  // TAB 1: LFM PULSE COMPRESSION & CA-CFAR
+  // =========================================================================
+  let radarWin = 'rect';
+  let radarNoiseSeed = 2026;
+  const rBt = document.getElementById('r-bt');
+  const rSnr = document.getElementById('r-snr');
+  const rPfa = document.getElementById('r-pfa');
+  const rNcell = document.getElementById('r-ncell');
+  document.getElementById('r-win-rect').onclick = () => {
+    radarWin = 'rect';
+    document.getElementById('r-win-rect').classList.add('active');
+    document.getElementById('r-win-ham').classList.remove('active');
+    renderRadar();
+  };
+  document.getElementById('r-win-ham').onclick = () => {
+    radarWin = 'ham';
+    document.getElementById('r-win-ham').classList.add('active');
+    document.getElementById('r-win-rect').classList.remove('active');
+    renderRadar();
+  };
+  document.getElementById('r-reseed').onclick = () => { radarNoiseSeed += 7919; renderRadar(); };
+  [rBt, rSnr, rPfa, rNcell].forEach(el => el.addEventListener('input', renderRadar));
+
+  function drawAxes(ctx, W, H, pad, xlabel, ylabel, title) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i++) {
+      const y = pad.t + (H - pad.t - pad.b) * i / 5;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    }
+    for (let i = 0; i <= 6; i++) {
+      const x = pad.l + (W - pad.l - pad.r) * i / 6;
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, H - pad.b); ctx.stroke();
+    }
+    ctx.strokeStyle = '#475569';
+    ctx.strokeRect(pad.l, pad.t, W - pad.l - pad.r, H - pad.t - pad.b);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(title, pad.l, 18);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(xlabel, W - pad.r - 95, H - 8);
+    ctx.save();
+    ctx.translate(14, H / 2 + 25);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(ylabel, 0, 0);
+    ctx.restore();
+  }
+
+  function renderRadar() {
+    const BT = +rBt.value;
+    const snrDb = +rSnr.value;
+    const logPfa = +rPfa.value;
+    const Pfa = Math.pow(10, logPfa);
+    const Ncell = +rNcell.value;
+
+    document.getElementById('r-bt-val').textContent = BT;
+    document.getElementById('r-snr-val').textContent = snrDb + ' dB';
+    document.getElementById('r-pfa-val').textContent = '10^(' + logPfa.toFixed(1) + ')';
+    document.getElementById('r-ncell-val').textContent = Ncell;
+
+    const gainDb = 10 * Math.log10(BT) - (radarWin === 'ham' ? 1.34 : 0);
+    const pslr = radarWin === 'ham' ? '−42.8 dB' : '−13.26 dB';
+    const alpha = Ncell * (Math.pow(Pfa, -1 / Ncell) - 1);
+
+    document.getElementById('r-kpi-gain').textContent = '+' + gainDb.toFixed(1) + ' dB';
+    document.getElementById('r-kpi-pslr').textContent = pslr;
+    document.getElementById('r-kpi-alpha').textContent = alpha.toFixed(2) + ' (' + (10*Math.log10(alpha)).toFixed(1) + ' dB)';
+
+    // Canvas 1: Compressed pulse (dB)
+    const cv1 = document.getElementById('cv-lfm');
+    const c1 = cv1.getContext('2d');
+    const W = cv1.width, H = cv1.height;
+    const pad = { l: 46, r: 16, t: 30, b: 32 };
+    drawAxes(c1, W, H, pad, '归一化时延 τ·B', '归一化幅度 (dB)', 'LFM 脉冲压缩输出包络 (' + (radarWin === 'ham' ? 'Hamming 窗' : '矩形窗') + ')');
+
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const pts = 320;
+    c1.strokeStyle = '#38bdf8';
+    c1.lineWidth = 2;
+    c1.beginPath();
+    for (let i = 0; i <= pts; i++) {
+      const u = -8 + 16 * i / pts; // normalized tau * B
+      let mag;
+      if (radarWin === 'rect') {
+        mag = Math.abs(sinc(u));
+      } else {
+        // Hamming-weighted spectrum Fourier transform: 0.54 sinc(u) + 0.23 [sinc(u-1)+sinc(u+1)]
+        mag = Math.abs(0.54 * sinc(u) + 0.23 * sinc(u - 1) + 0.23 * sinc(u + 1)) / 0.54;
+      }
+      const db = Math.max(-60, 20 * Math.log10(mag + 1e-6));
+      const x = pad.l + (i / pts) * pw;
+      const y = pad.t + ((0 - db) / 60) * ph;
+      if (i === 0) c1.moveTo(x, y); else c1.lineTo(x, y);
+    }
+    c1.stroke();
+    // Sidelobe reference line
+    const refDb = radarWin === 'ham' ? -42.8 : -13.26;
+    const refY = pad.t + ((0 - refDb) / 60) * ph;
+    c1.strokeStyle = '#f87171';
+    c1.setLineDash([5, 4]);
+    c1.beginPath(); c1.moveTo(pad.l, refY); c1.lineTo(W - pad.r, refY); c1.stroke();
+    c1.setLineDash([]);
+    c1.fillStyle = '#f87171';
+    c1.font = '11px ui-monospace,monospace';
+    c1.fillText('PSLR ' + pslr, pad.l + 6, refY - 5);
+
+    // Y labels
+    c1.fillStyle = '#94a3b8';
+    for (let db = 0; db >= -60; db -= 15) {
+      const y = pad.t + ((0 - db) / 60) * ph;
+      c1.fillText(db + ' dB', 4, y + 4);
+    }
+
+    // Canvas 2: Range Profile + CA-CFAR
+    const cv2 = document.getElementById('cv-cfar');
+    const c2 = cv2.getContext('2d');
+    drawAxes(c2, W, H, pad, '距离门索引 Range Bin', '功率 (dB)', '脉冲压缩后距离像与 CA-CFAR 恒虚警检测');
+
+    const M = 140;
+    const power = new Float64Array(M);
+    seed = radarNoiseSeed;
+    const snrLin = Math.pow(10, snrDb / 10);
+    for (let i = 0; i < M; i++) {
+      // Exponential noise power (square-law Rayleigh) with clutter step at i >= 92
+      const clutter = i >= 92 ? 4.5 : 1.0;
+      const expNoise = -Math.log(Math.max(1e-6, rand())) * clutter;
+      power[i] = expNoise;
+    }
+    // Inject 3 targets: strong at 38, weaker nearby at 52, target in clutter at 114
+    const targets = [
+      { idx: 38, amp: snrLin * 1.4 },
+      { idx: 52, amp: snrLin * 0.45 },
+      { idx: 114, amp: snrLin * 4.5 * 0.9 },
+    ];
+    for (const tg of targets) {
+      for (let k = -6; k <= 6; k++) {
+        const j = tg.idx + k;
+        if (j >= 0 && j < M) {
+          const u = k * 0.65;
+          const w = radarWin === 'rect' ? Math.abs(sinc(u)) : Math.abs(0.54*sinc(u)+0.23*sinc(u-1)+0.23*sinc(u+1))/0.54;
+          power[j] += tg.amp * w * w;
+        }
+      }
+    }
+
+    const guard = 2, halfN = Ncell >> 1;
+    const thresh = new Float64Array(M);
+    const dets = [];
+    for (let i = 0; i < M; i++) {
+      let sum = 0, cnt = 0;
+      for (let k = i - guard - halfN; k < i - guard; k++) { if (k >= 0) { sum += power[k]; cnt++; } }
+      for (let k = i + guard + 1; k <= i + guard + halfN; k++) { if (k < M) { sum += power[k]; cnt++; } }
+      const Z = cnt > 0 ? sum / cnt : 1.0;
+      thresh[i] = alpha * Z;
+      if (power[i] > thresh[i]) {
+        const left = i > 0 ? power[i - 1] : 0;
+        const right = i < M - 1 ? power[i + 1] : 0;
+        if (power[i] >= left && power[i] >= right) dets.push(i);
+      }
+    }
+    document.getElementById('r-kpi-det').textContent = dets.length + ' 个';
+
+    const dbMin = -5, dbMax = 35;
+    const toY = v => {
+      const db = Math.max(dbMin, Math.min(dbMax, 10 * Math.log10(v + 1e-6)));
+      return pad.t + ((dbMax - db) / (dbMax - dbMin)) * ph;
+    };
+
+    // Signal curve
+    c2.strokeStyle = '#38bdf8';
+    c2.lineWidth = 1.6;
+    c2.beginPath();
+    for (let i = 0; i < M; i++) {
+      const x = pad.l + (i / (M - 1)) * pw;
+      const y = toY(power[i]);
+      if (i === 0) c2.moveTo(x, y); else c2.lineTo(x, y);
+    }
+    c2.stroke();
+
+    // CFAR threshold
+    c2.strokeStyle = '#fbbf24';
+    c2.lineWidth = 1.8;
+    c2.beginPath();
+    for (let i = 0; i < M; i++) {
+      const x = pad.l + (i / (M - 1)) * pw;
+      const y = toY(thresh[i]);
+      if (i === 0) c2.moveTo(x, y); else c2.lineTo(x, y);
+    }
+    c2.stroke();
+
+    // Detected markers
+    c2.fillStyle = '#34d399';
+    for (const d of dets) {
+      const x = pad.l + (d / (M - 1)) * pw;
+      const y = toY(power[d]);
+      c2.beginPath(); c2.arc(x, y, 4.5, 0, Math.PI * 2); c2.fill();
+    }
+    c2.fillStyle = '#94a3b8';
+    for (let db = dbMax; db >= dbMin; db -= 10) {
+      const y = pad.t + ((dbMax - db) / (dbMax - dbMin)) * ph;
+      c2.fillText(db + ' dB', 4, y + 4);
+    }
+  }
+
+  // =========================================================================
+  // TAB 2: SDR IQ IMBALANCE & CIC-HALFBAND DECIMATION
+  // =========================================================================
+  let sdrCal = false;
+  const sEps = document.getElementById('s-eps');
+  const sPhi = document.getElementById('s-phi');
+  const sCicN = document.getElementById('s-cicn');
+  const sCicR = document.getElementById('s-cicr');
+  document.getElementById('s-cal-off').onclick = () => {
+    sdrCal = false;
+    document.getElementById('s-cal-off').classList.add('active');
+    document.getElementById('s-cal-on').classList.remove('active');
+    renderSDR();
+  };
+  document.getElementById('s-cal-on').onclick = () => {
+    sdrCal = true;
+    document.getElementById('s-cal-on').classList.add('active');
+    document.getElementById('s-cal-off').classList.remove('active');
+    renderSDR();
+  };
+  [sEps, sPhi, sCicN, sCicR].forEach(el => el.addEventListener('input', renderSDR));
+
+  function renderSDR() {
+    const epsPct = +sEps.value;
+    const phiDeg = +sPhi.value;
+    const N = +sCicN.value;
+    const R = +sCicR.value;
+
+    document.getElementById('s-eps-val').textContent = epsPct.toFixed(1) + '%';
+    document.getElementById('s-phi-val').textContent = phiDeg.toFixed(1) + '°';
+    document.getElementById('s-cicn-val').textContent = N;
+    document.getElementById('s-cicr-val').textContent = R;
+
+    const eps = (sdrCal ? 0.0006 : epsPct / 100);
+    const phi = (sdrCal ? 0.0008 : phiDeg * Math.PI / 180);
+    // Exact complex imbalance gain ratio: |beta/alpha|^2
+    const denom = Math.pow(eps / 2, 2) + Math.pow(phi / 2, 2);
+    const irrDb = denom < 1e-10 ? 90.0 : Math.min(90, -10 * Math.log10(denom));
+    const cicSidelobe = -13.26 * N;
+    // Droop at passband edge f_p = 0.25 / R (quarter of output Nyquist)
+    const fp = 0.2 / R;
+    const droopLin = Math.pow(Math.abs(Math.sin(Math.PI * R * fp) / (R * Math.sin(Math.PI * fp))), N);
+    const droopDb = 20 * Math.log10(droopLin);
+    const bitGrowth = Math.ceil(N * Math.log2(R));
+
+    document.getElementById('s-kpi-irr').textContent = irrDb.toFixed(1) + ' dB';
+    document.getElementById('s-kpi-sl').textContent = cicSidelobe.toFixed(1) + ' dB';
+    document.getElementById('s-kpi-droop').textContent = droopDb.toFixed(2) + ' dB';
+    document.getElementById('s-kpi-bits').textContent = '+' + bitGrowth + ' bits';
+
+    // Canvas 1: Complex Baseband Spectrum with IQ Mirror Image
+    const cv1 = document.getElementById('cv-iq');
+    const c1 = cv1.getContext('2d');
+    const W = cv1.width, H = cv1.height;
+    const pad = { l: 46, r: 16, t: 30, b: 32 };
+    drawAxes(c1, W, H, pad, '复基带频率 f / f_s', '功率谱 (dB)', '零中频复基带频谱：期望信号 (+f₀) vs 镜像干扰 (−f₀)');
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+    const bins = 256;
+    const f0 = 0.22; // normalized +0.22 fs
+    c1.strokeStyle = '#38bdf8';
+    c1.lineWidth = 1.8;
+    c1.beginPath();
+    for (let i = 0; i <= bins; i++) {
+      const f = -0.5 + i / bins;
+      const dSig = Math.exp(-Math.pow((f - f0) / 0.011, 2));
+      const dImg = Math.pow(10, -irrDb / 20) * Math.exp(-Math.pow((f + f0) / 0.011, 2));
+      const dcLeak = (sdrCal ? 0.0005 : 0.035) * Math.exp(-Math.pow(f / 0.008, 2));
+      const floor = 1e-4 * (0.85 + 0.3 * Math.abs(Math.sin(i * 19.7)));
+      const db = Math.max(-90, 20 * Math.log10(dSig + dImg + dcLeak + floor));
+      const x = pad.l + (i / bins) * pw;
+      const y = pad.t + ((0 - db) / 90) * ph;
+      if (i === 0) c1.moveTo(x, y); else c1.lineTo(x, y);
+    }
+    c1.stroke();
+
+    // Highlight image peak in red
+    const xImg = pad.l + (0.5 - f0) * pw;
+    const yImg = pad.t + (Math.min(90, irrDb) / 90) * ph;
+    c1.fillStyle = '#f87171';
+    c1.beginPath(); c1.arc(xImg, yImg, 5, 0, Math.PI * 2); c1.fill();
+    c1.font = '11px ui-monospace,monospace';
+    c1.fillText('Image: −' + irrDb.toFixed(1) + ' dB', Math.max(pad.l + 4, xImg - 42), Math.max(pad.t + 14, yImg - 10));
+
+    // DC label
+    c1.fillStyle = '#94a3b8';
+    c1.fillText('DC (0 Hz)', pad.l + pw * 0.5 - 22, H - 12);
+    for (let db = 0; db >= -90; db -= 30) {
+      const y = pad.t + ((0 - db) / 90) * ph;
+      c1.fillText(db + ' dB', 4, y + 4);
+    }
+
+    // Canvas 2: CIC + Halfband + CFIR Frequency Response
+    const cv2 = document.getElementById('cv-cic');
+    const c2 = cv2.getContext('2d');
+    drawAxes(c2, W, H, pad, '归一化频率 f / f_s', '幅频响应 (dB)', 'CIC (N=' + N + ', R=' + R + ') 与补偿半带滤波链频响');
+
+    // Draw CIC raw response
+    const pts = 320;
+    c2.strokeStyle = '#38bdf8';
+    c2.lineWidth = 1.8;
+    c2.beginPath();
+    for (let i = 0; i <= pts; i++) {
+      const f = 0.0001 + 0.4999 * i / pts;
+      const num = Math.sin(Math.PI * R * f);
+      const den = R * Math.sin(Math.PI * f);
+      const mag = Math.pow(Math.abs(num / den), N);
+      const db = Math.max(-100, 20 * Math.log10(mag + 1e-6));
+      const x = pad.l + (i / pts) * pw;
+      const y = pad.t + ((0 - db) / 100) * ph;
+      if (i === 0) c2.moveTo(x, y); else c2.lineTo(x, y);
+    }
+    c2.stroke();
+
+    // Draw CIC + CFIR + Halfband compensated composite response
+    c2.strokeStyle = '#34d399';
+    c2.lineWidth = 2.0;
+    c2.beginPath();
+    const fPass = 0.35 / R;
+    const fStop = 0.65 / R;
+    for (let i = 0; i <= pts; i++) {
+      const f = 0.0001 + 0.4999 * i / pts;
+      const cicMag = Math.pow(Math.abs(Math.sin(Math.PI * R * f) / (R * Math.sin(Math.PI * f))), N);
+      let compMag;
+      if (f <= fPass) {
+        compMag = 1.0; // CFIR inverse-sinc flattens passband
+      } else if (f < fStop) {
+        const t = (f - fPass) / (fStop - fPass);
+        const trans = 0.5 * (1 + Math.cos(Math.PI * t));
+        compMag = Math.max(cicMag * 0.15, trans);
+      } else {
+        compMag = cicMag * 0.025; // Halfband + CFIR stopband attenuation
+      }
+      const db = Math.max(-100, 20 * Math.log10(compMag + 1e-6));
+      const x = pad.l + (i / pts) * pw;
+      const y = pad.t + ((0 - db) / 100) * ph;
+      if (i === 0) c2.moveTo(x, y); else c2.lineTo(x, y);
+    }
+    c2.stroke();
+
+    c2.fillStyle = '#94a3b8';
+    for (let db = 0; db >= -100; db -= 25) {
+      const y = pad.t + ((0 - db) / 100) * ph;
+      c2.fillText(db + ' dB', 4, y + 4);
+    }
+  }
+
+  // =========================================================================
+  // TAB 3: GNSS 2D ACQUISITION & NEYMAN-PEARSON ROC CURVE
+  // =========================================================================
+  const gTau = document.getElementById('g-tau');
+  const gFd = document.getElementById('g-fd');
+  const gD = document.getElementById('g-d');
+  const gGam = document.getElementById('g-gam');
+  [gTau, gFd, gD, gGam].forEach(el => el.addEventListener('input', renderGNSS));
+
+  function renderGNSS() {
+    const tau0 = +gTau.value;
+    const fd0 = +gFd.value;
+    const d = +gD.value;
+    const gam = +gGam.value;
+
+    document.getElementById('g-tau-val').textContent = tau0;
+    document.getElementById('g-fd-val').textContent = (fd0 >= 0 ? '+' : '') + fd0 + ' Hz';
+    document.getElementById('g-d-val').textContent = d.toFixed(1);
+    document.getElementById('g-gam-val').textContent = gam.toFixed(2);
+
+    const pfa = qfunc(gam);
+    const pd = qfunc(gam - d);
+    const auc = 1 - qfunc(d / Math.SQRT2);
+
+    document.getElementById('g-kpi-peak').textContent = tau0 + 'c / ' + (fd0 >= 0 ? '+' : '') + fd0 + 'Hz';
+    document.getElementById('g-kpi-pfa').textContent = (pfa * 100).toFixed(2) + '%';
+    document.getElementById('g-kpi-pd').textContent = (pd * 100).toFixed(2) + '%';
+    document.getElementById('g-kpi-auc').textContent = auc.toFixed(4);
+
+    // Canvas 1: 2D GNSS Acquisition Heatmap (Code Phase x Doppler)
+    const cv1 = document.getElementById('cv-gnss');
+    const c1 = cv1.getContext('2d');
+    const W = cv1.width, H = cv1.height;
+    const pad = { l: 52, r: 16, t: 30, b: 32 };
+    drawAxes(c1, W, H, pad, 'C/A 码相位 (0–1023 chips)', '多普勒频偏 (Hz)', 'GNSS FFT 并行码相位二维捕获相关面');
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+    const nx = 64, ny = 33; // 33 Doppler bins [-5000, +5000] Hz
+    const cellW = pw / nx, cellH = ph / ny;
+    const Tcoh = 0.001; // 1 ms C/A period
+    for (let iy = 0; iy < ny; iy++) {
+      const fd = 5000 - (10000 * iy) / (ny - 1);
+      const fdResp = Math.abs(sinc((fd - fd0) * Tcoh));
+      for (let ix = 0; ix < nx; ix++) {
+        const tau = (ix + 0.5) * (1023 / nx);
+        const dt = Math.abs(tau - tau0);
+        const codeTri = Math.max(0, 1 - dt / 28); // visually resolved mainlobe width
+        const noise = 0.14 * (0.5 + 0.5 * Math.abs(Math.sin(ix * 12.9898 + iy * 78.233)));
+        const val = Math.min(1, codeTri * fdResp * Math.min(1, d / 2.2) + noise * (1.2 / (0.6 + d * 0.4)));
+        // Dark-blue -> cyan -> yellow -> bright red/white colormap
+        const r = Math.floor(Math.min(255, Math.max(0, (val - 0.35) * 420)));
+        const g = Math.floor(Math.min(255, Math.max(0, val < 0.65 ? val * 340 : 255 - (val - 0.65) * 280)));
+        const b = Math.floor(Math.min(255, Math.max(0, 40 + (1 - val) * 180)));
+        c1.fillStyle = `rgb(${r},${g},${b})`;
+        c1.fillRect(pad.l + ix * cellW, pad.t + iy * cellH, cellW + 0.6, cellH + 0.6);
+      }
+    }
+    // Crosshair at peak
+    const px = pad.l + (tau0 / 1023) * pw;
+    const py = pad.t + ((5000 - fd0) / 10000) * ph;
+    c1.strokeStyle = '#ffffff';
+    c1.lineWidth = 1.2;
+    c1.setLineDash([4, 3]);
+    c1.beginPath(); c1.moveTo(px, pad.t); c1.lineTo(px, H - pad.b); c1.stroke();
+    c1.beginPath(); c1.moveTo(pad.l, py); c1.lineTo(W - pad.r, py); c1.stroke();
+    c1.setLineDash([]);
+    c1.fillStyle = '#94a3b8';
+    c1.font = '10.5px ui-monospace,monospace';
+    c1.fillText('+5k', 12, pad.t + 8);
+    c1.fillText(' 0 ', 14, pad.t + ph / 2 + 4);
+    c1.fillText('-5k', 12, H - pad.b);
+
+    // Canvas 2: Neyman-Pearson ROC Curves
+    const cv2 = document.getElementById('cv-roc');
+    const c2 = cv2.getContext('2d');
+    drawAxes(c2, W, H, pad, '虚警概率 P_FA', '检测概率 P_D', 'Neyman-Pearson 接收机工作特性 (ROC 曲线族)');
+
+    // Chance diagonal
+    c2.strokeStyle = '#475569';
+    c2.setLineDash([4, 4]);
+    c2.beginPath(); c2.moveTo(pad.l, H - pad.b); c2.lineTo(W - pad.r, pad.t); c2.stroke();
+    c2.setLineDash([]);
+
+    // Reference ROC family d = 1, 2, 3
+    const refDs = [1.0, 2.0, 3.0];
+    refDs.forEach(rd => {
+      c2.strokeStyle = 'rgba(52,211,153,0.45)';
+      c2.lineWidth = 1.4;
+      c2.beginPath();
+      for (let i = 0; i <= 160; i++) {
+        const g = -3.5 + 7.5 * i / 160;
+        const x = pad.l + qfunc(g) * pw;
+        const y = H - pad.b - qfunc(g - rd) * ph;
+        if (i === 0) c2.moveTo(x, y); else c2.lineTo(x, y);
+      }
+      c2.stroke();
+    });
+
+    // Active d ROC curve
+    c2.strokeStyle = '#38bdf8';
+    c2.lineWidth = 2.4;
+    c2.beginPath();
+    for (let i = 0; i <= 200; i++) {
+      const g = -3.5 + 7.5 * i / 200;
+      const x = pad.l + qfunc(g) * pw;
+      const y = H - pad.b - qfunc(g - d) * ph;
+      if (i === 0) c2.moveTo(x, y); else c2.lineTo(x, y);
+    }
+    c2.stroke();
+
+    // Operating point
+    const ox = pad.l + pfa * pw;
+    const oy = H - pad.b - pd * ph;
+    c2.fillStyle = '#fbbf24';
+    c2.beginPath(); c2.arc(ox, oy, 6, 0, Math.PI * 2); c2.fill();
+    c2.strokeStyle = '#0f172a';
+    c2.lineWidth = 1.5;
+    c2.stroke();
+    c2.fillStyle = '#fbbf24';
+    c2.font = '11px ui-monospace,monospace';
+    c2.fillText(`(${(pfa*100).toFixed(1)}%, ${(pd*100).toFixed(1)}%)`, Math.min(W - pad.r - 98, ox + 10), Math.max(pad.t + 14, oy - 8));
+
+    c2.fillStyle = '#94a3b8';
+    c2.fillText('1.0', 20, pad.t + 8);
+    c2.fillText('0.5', 20, pad.t + ph / 2 + 4);
+    c2.fillText('0.0', 20, H - pad.b);
+  }
+
+  function renderAll() {
+    renderRadar();
+    renderSDR();
+    renderGNSS();
+  }
+  renderAll();
+})();
+</script>
+</body>
+</html>

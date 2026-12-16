@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Class-D 功放、高速电流舵 DAC 与威尔金森功分器交互实验室 | K-System</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-2: #192340;
+    --border: #263459;
+    --text: #e6ecf8;
+    --muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #a78bfa;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --canvas-bg: #090e1c;
+    --grid: rgba(148, 163, 184, 0.16);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --border: #d7e0ee;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #7c3aed;
+    --good: #059669;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --canvas-bg: #ffffff;
+    --grid: rgba(15, 23, 42, 0.1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 1.16rem; letter-spacing: 0.2px; }
+  header .sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 24px 0;
+    background: var(--bg);
+  }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    padding: 10px 16px;
+    border-radius: 10px 10px 0 0;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .tab-btn.active {
+    background: var(--panel-2);
+    color: var(--accent);
+    border-bottom-color: var(--panel-2);
+  }
+  main { padding: 0 24px 28px; }
+  .panel {
+    display: none;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 0 12px 12px 12px;
+    padding: 20px;
+  }
+  .panel.active { display: block; }
+  .grid {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 15px;
+  }
+  .ctrl { margin-bottom: 13px; }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.84rem;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+  .ctrl label b { color: var(--text); font-weight: 600; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .ctrl select {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.86rem;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .kpi .k { font-size: 0.76rem; color: var(--muted); }
+  .kpi .v { font-size: 1.08rem; font-weight: 700; margin-top: 2px; color: var(--accent); }
+  .kpi .v.good { color: var(--good); }
+  .kpi .v.warn { color: var(--warn); }
+  .kpi .v.bad { color: var(--bad); }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--canvas-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .canvas-stack { display: grid; gap: 14px; }
+  .note {
+    margin-top: 12px;
+    font-size: 0.82rem;
+    color: var(--muted);
+    background: rgba(56, 189, 248, 0.07);
+    border-left: 3px solid var(--accent);
+    padding: 9px 12px;
+    border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Class-D 功放、高速电流舵 DAC 与威尔金森功分器交互实验室</h1>
+    <div class="sub">K-System EE Wave 8 (KP 133–139) · 零外部依赖 HTML5 Canvas 实时物理仿真</div>
+  </div>
+  <button class="btn" id="themeBtn">切换浅色/深色主题</button>
+</header>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="classd">1. Class-D PWM 与 LC 滤波 THD</button>
+  <button class="tab-btn" data-tab="dac">2. 电流舵 DAC 温度计分段与 DEM SFDR</button>
+  <button class="tab-btn" data-tab="wilkinson">3. 威尔金森功分器与微带耦合器 S 参数</button>
+</div>
+
+<main>
+  <!-- TAB 1: Class-D PWM & LC Filter THD -->
+  <section class="panel active" id="tab-classd">
+    <div class="grid">
+      <div class="card">
+        <div class="ctrl">
+          <label><span>调制深度 M</span><b id="cd_m_val">0.80</b></label>
+          <input type="range" id="cd_m" min="0.10" max="1.05" step="0.01" value="0.80" />
+        </div>
+        <div class="ctrl">
+          <label><span>死区时间 t_d (ns)</span><b id="cd_td_val">35 ns</b></label>
+          <input type="range" id="cd_td" min="0" max="120" step="1" value="35" />
+        </div>
+        <div class="ctrl">
+          <label><span>PWM 载波频率 f_sw (kHz)</span><b id="cd_fsw_val">400 kHz</b></label>
+          <input type="range" id="cd_fsw" min="200" max="1200" step="20" value="400" />
+        </div>
+        <div class="ctrl">
+          <label><span>LC 解调截止频率 f_c (kHz)</span><b id="cd_fc_val">40 kHz</b></label>
+          <input type="range" id="cd_fc" min="22" max="90" step="1" value="40" />
+        </div>
+        <div class="ctrl">
+          <label><span>扬声器负载阻抗 R_L (Ω)</span><b id="cd_rl_val">8 Ω</b></label>
+          <input type="range" id="cd_rl" min="4" max="16" step="2" value="8" />
+        </div>
+        <div class="ctrl">
+          <label><span>闭环负反馈环路增益 (dB)</span><b id="cd_fb_val">26 dB</b></label>
+          <input type="range" id="cd_fb" min="0" max="50" step="2" value="26" />
+        </div>
+        <div class="note">
+          <b>物理机制：</b>死区时间 t_d 在电感电流过零处产生 ±V_bus·(t_d/T_sw) 非线性脉冲误差，激发 3/5/7 奇次谐波；提高闭环反馈增益或采用 GaN 缩短死区可大幅降低 THD+N。
+        </div>
+      </div>
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">估算 THD+N</div><div class="v" id="cd_thd">0.042%</div></div>
+          <div class="kpi"><div class="k">整机效率 η</div><div class="v good" id="cd_eff">93.2%</div></div>
+          <div class="kpi"><div class="k">推荐电感 L / 电容 C</div><div class="v" id="cd_lc">45 μH / 0.35 μF</div></div>
+          <div class="kpi"><div class="k">载波残余抑制</div><div class="v" id="cd_att">-40.0 dB</div></div>
+        </div>
+        <div class="canvas-stack">
+          <canvas id="cv_cd_wave" width="760" height="235"></canvas>
+          <canvas id="cv_cd_spec" width="760" height="215"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: Current-Steering DAC Thermometer DEM & SFDR -->
+  <section class="panel" id="tab-dac">
+    <div class="grid">
+      <div class="card">
+        <div class="ctrl">
+          <label><span>DAC 分辨率 (Bits)</span><b id="dac_bits_val">10 bit</b></label>
+          <input type="range" id="dac_bits" min="6" max="12" step="1" value="10" />
+        </div>
+        <div class="ctrl">
+          <label><span>温度计码分段 MSB (Bits)</span><b id="dac_msb_val">5 bit (31 单元)</b></label>
+          <input type="range" id="dac_msb" min="0" max="6" step="1" value="5" />
+        </div>
+        <div class="ctrl">
+          <label><span>单位电流源随机失配 σ (%)</span><b id="dac_sig_val">0.80%</b></label>
+          <input type="range" id="dac_sig" min="0.05" max="3.00" step="0.05" value="0.80" />
+        </div>
+        <div class="ctrl">
+          <label><span>动态元件匹配 (DEM) 策略</span></label>
+          <select id="dac_dem">
+            <option value="none">关闭 DEM (固定顺序选择)</option>
+            <option value="dwa" selected>DWA (数据加权平均·一阶整形)</option>
+            <option value="rand">Random DEM (伪随机白化杂散)</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <label><span>输入正弦频率 f_in / f_s</span><b id="dac_fin_val">0.051</b></label>
+          <input type="range" id="dac_fin" min="0.015" max="0.240" step="0.004" value="0.051" />
+        </div>
+        <button class="btn" id="dac_reseed" style="width:100%;">重新生成晶圆失配样本 (Monte Carlo)</button>
+        <div class="note">
+          <b>物理机制：</b>固定顺序选择使失配能量集中在 2f_in/3f_in 谐波尖峰；Random DEM 将杂散白化抬高 SFDR；DWA 按环形指针轮选，形成 (1−z⁻¹) 一阶高通失配噪声整形，在低频过采样区显著提升 ENOB。
+        </div>
+      </div>
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">无杂散动态范围 SFDR</div><div class="v good" id="dac_sfdr">74.2 dBc</div></div>
+          <div class="kpi"><div class="k">有效位数 ENOB</div><div class="v" id="dac_enob">9.4 bit</div></div>
+          <div class="kpi"><div class="k">最大 |INL|</div><div class="v warn" id="dac_inl">0.38 LSB</div></div>
+          <div class="kpi"><div class="k">中点毛刺改善倍数</div><div class="v" id="dac_glitch">32×</div></div>
+        </div>
+        <div class="canvas-stack">
+          <canvas id="cv_dac_spec" width="760" height="250"></canvas>
+          <canvas id="cv_dac_inl" width="760" height="190"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Wilkinson Power Divider & Microstrip Coupler S-Parameters -->
+  <section class="panel" id="tab-wilkinson">
+    <div class="grid">
+      <div class="card">
+        <div class="ctrl">
+          <label><span>中心设计频率 f_0 (GHz)</span><b id="wk_f0_val">5.8 GHz</b></label>
+          <input type="range" id="wk_f0" min="1.0" max="28.0" step="0.2" value="5.8" />
+        </div>
+        <div class="ctrl">
+          <label><span>隔离电阻 R_iso (Ω，理想 100 Ω)</span><b id="wk_r_val">100 Ω</b></label>
+          <input type="range" id="wk_r" min="40" max="220" step="2" value="100" />
+        </div>
+        <div class="ctrl">
+          <label><span>λ/4 支路特征阻抗 Z_b (Ω，理想 70.7 Ω)</span><b id="wk_zb_val">70.7 Ω</b></label>
+          <input type="range" id="wk_zb" min="50" max="95" step="0.5" value="70.7" />
+        </div>
+        <div class="ctrl">
+          <label><span>基板有效介电常数 ε_eff</span><b id="wk_er_val">3.24</b></label>
+          <input type="range" id="wk_er" min="1.8" max="10.2" step="0.05" value="3.24" />
+        </div>
+        <div class="ctrl">
+          <label><span>耦合微带目标耦合度 C (dB)</span><b id="wk_c_val">10.0 dB</b></label>
+          <input type="range" id="wk_c" min="3.0" max="20.0" step="0.5" value="10.0" />
+        </div>
+        <div class="note">
+          <b>奇偶模解析：</b>Z_b = √2·Z_0 = 70.71 Ω 且 R_iso = 2·Z_0 = 100 Ω 时，中心频率 f_0 处 |S_11| → −∞、|S_23| → −∞ 且直通 |S_21| = −3.01 dB；偏离标称电阻或阻抗会立即劣化输出隔离度与回波损耗。
+        </div>
+      </div>
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">λ_g/4 物理长度</div><div class="v" id="wk_len">7.18 mm</div></div>
+          <div class="kpi"><div class="k">f_0 处回波 |S_11|</div><div class="v good" id="wk_s11">-48.0 dB</div></div>
+          <div class="kpi"><div class="k">f_0 处隔离 |S_23|</div><div class="v good" id="wk_s23">-46.2 dB</div></div>
+          <div class="kpi"><div class="k">耦合器 Z_0e / Z_0o</div><div class="v" id="wk_zeo">69.4 / 36.0 Ω</div></div>
+        </div>
+        <div class="canvas-stack">
+          <canvas id="cv_wk_sparam" width="760" height="260"></canvas>
+          <canvas id="cv_wk_geom" width="760" height="180"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  // Theme & Tabs
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    document.body.classList.toggle("light");
+    renderAll();
+  });
+
+  const tabBtns = document.querySelectorAll(".tab-btn");
+  const panels = document.querySelectorAll(".panel");
+  tabBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      tabBtns.forEach((b) => b.classList.remove("active"));
+      panels.forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      renderAll();
+    });
+  });
+
+  function cssVar(name) {
+    return getComputedStyle(document.body).getPropertyValue(name).trim();
+  }
+
+  function drawGrid(ctx, W, H, pad, xTicks, yTicks, xLabel, yLabel, title) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = cssVar("--canvas-bg");
+    ctx.fillRect(0, 0, W, H);
+
+    const pw = W - pad.l - pad.r;
+    const ph = H - pad.t - pad.b;
+
+    ctx.strokeStyle = cssVar("--grid");
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i <= xTicks; i++) {
+      const x = pad.l + (pw * i) / xTicks;
+      ctx.moveTo(x, pad.t);
+      ctx.lineTo(x, H - pad.b);
+    }
+    for (let j = 0; j <= yTicks; j++) {
+      const y = pad.t + (ph * j) / yTicks;
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(W - pad.r, y);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = cssVar("--border");
+    ctx.strokeRect(pad.l, pad.t, pw, ph);
+
+    ctx.fillStyle = cssVar("--text");
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText(title, pad.l, 18);
+
+    ctx.fillStyle = cssVar("--muted");
+    ctx.font = "11px sans-serif";
+    ctx.fillText(xLabel, W - pad.r - ctx.measureText(xLabel).width, H - 8);
+    ctx.save();
+    ctx.translate(14, pad.t + ph / 2 + 25);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(yLabel, 0, 0);
+    ctx.restore();
+  }
+
+  // ==================== TAB 1: Class-D PWM & LC Filter ====================
+  function renderClassD() {
+    const M = parseFloat(document.getElementById("cd_m").value);
+    const td_ns = parseFloat(document.getElementById("cd_td").value);
+    const fsw_khz = parseFloat(document.getElementById("cd_fsw").value);
+    const fc_khz = parseFloat(document.getElementById("cd_fc").value);
+    const rl = parseFloat(document.getElementById("cd_rl").value);
+    const fb_db = parseFloat(document.getElementById("cd_fb").value);
+
+    document.getElementById("cd_m_val").textContent = M.toFixed(2);
+    document.getElementById("cd_td_val").textContent = td_ns + " ns";
+    document.getElementById("cd_fsw_val").textContent = fsw_khz + " kHz";
+    document.getElementById("cd_fc_val").textContent = fc_khz + " kHz";
+    document.getElementById("cd_rl_val").textContent = rl + " Ω";
+    document.getElementById("cd_fb_val").textContent = fb_db + " dB";
+
+    // Butterworth LC values
+    const wc = 2 * Math.PI * fc_khz * 1e3;
+    const L_uH = ((Math.SQRT2 * rl) / wc) * 1e6;
+    const C_uF = (1 / (Math.SQRT2 * wc * rl)) * 1e6;
+    const ratio = fsw_khz / fc_khz;
+    const att_db = -20 * Math.log10(Math.sqrt(1 + Math.pow(ratio, 4)));
+
+    // Dead-time distortion + clipping + feedback suppression
+    const Tsw_ns = 1e6 / fsw_khz;
+    const fb_lin = Math.pow(10, fb_db / 20);
+    const deadErr = ((4 / Math.PI) * (td_ns / Tsw_ns)) / Math.max(0.12, M);
+    const clipErr = M > 0.96 ? (M - 0.96) * 1.45 : 0;
+    const noiseFloor = 0.00004;
+    const h3 = (deadErr / 3 + clipErr * 0.55) / (1 + fb_lin * 0.65);
+    const h5 = (deadErr / 5 + clipErr * 0.25) / (1 + fb_lin * 0.5);
+    const h7 = (deadErr / 7 + clipErr * 0.12) / (1 + fb_lin * 0.4);
+    const h2 = (0.0012 * (td_ns / 100)) / (1 + fb_lin * 0.8);
+    const thdn = Math.sqrt(h2 * h2 + h3 * h3 + h5 * h5 + h7 * h7 + noiseFloor * noiseFloor);
+
+    // Efficiency estimate (Vbus=24V BTL)
+    const Vbus = 24;
+    const Vrms = (M * Vbus) / Math.SQRT2;
+    const Pout = (Vrms * Vrms) / rl;
+    const Rds = 0.05;
+    const Pcond = (Pout / rl) * (2 * Rds);
+    const Psw = 0.28 + 0.0014 * fsw_khz;
+    const eff = (Pout / (Pout + Pcond + Psw)) * 100;
+
+    const thdEl = document.getElementById("cd_thd");
+    thdEl.textContent = (thdn * 100).toFixed(3) + "%";
+    thdEl.className = "v " + (thdn < 0.001 ? "good" : thdn < 0.01 ? "warn" : "bad");
+    document.getElementById("cd_eff").textContent = eff.toFixed(1) + "%";
+    document.getElementById("cd_lc").textContent = L_uH.toFixed(1) + " μH / " + C_uF.toFixed(2) + " μF";
+    document.getElementById("cd_att").textContent = att_db.toFixed(1) + " dB";
+
+    // Draw Waveform Canvas
+    const cv1 = document.getElementById("cv_cd_wave");
+    const ctx1 = cv1.getContext("2d");
+    const W = cv1.width, H1 = cv1.height;
+    const pad = { l: 50, r: 20, t: 30, b: 26 };
+    drawGrid(ctx1, W, H1, pad, 8, 4, "归一化时间 (1 周期音频)", "幅度", "Class-D PWM 开关波形 (灰蓝) 与 LC 解调音频输出 (青色)");
+    const pw = W - pad.l - pad.r, ph = H1 - pad.t - pad.b;
+    const midY = pad.t + ph / 2;
+
+    // PWM pulses
+    const pulses = Math.round(16 + (fsw_khz - 200) / 45);
+    ctx1.strokeStyle = "rgba(148, 163, 184, 0.45)";
+    ctx1.lineWidth = 1.3;
+    ctx1.beginPath();
+    for (let i = 0; i < pulses; i++) {
+      const t0 = i / pulses;
+      const t1 = (i + 1) / pulses;
+      const s = Math.max(-1, Math.min(1, M * Math.sin(2 * Math.PI * (t0 + 0.5 / pulses))));
+      const duty = 0.5 * (1 + s);
+      const x0 = pad.l + t0 * pw;
+      const xm = pad.l + (t0 + duty / pulses) * pw;
+      const x1 = pad.l + t1 * pw;
+      const yHi = pad.t + ph * 0.08;
+      const yLo = pad.t + ph * 0.92;
+      if (i === 0) ctx1.moveTo(x0, yHi);
+      ctx1.lineTo(x0, yHi);
+      ctx1.lineTo(xm, yHi);
+      ctx1.lineTo(xm, yLo);
+      ctx1.lineTo(x1, yLo);
+    }
+    ctx1.stroke();
+
+    // Reconstructed audio wave with dead-time step & ripple
+    const rippleAmp = 0.08 * Math.pow(10, att_db / 20) * 6;
+    ctx1.strokeStyle = cssVar("--accent");
+    ctx1.lineWidth = 2.4;
+    ctx1.beginPath();
+    for (let px = 0; px <= pw; px += 2) {
+      const th = (px / pw) * 2 * Math.PI;
+      let yv = M * Math.sin(th);
+      if (yv > 0.96) yv = 0.96 + (yv - 0.96) * 0.2;
+      if (yv < -0.96) yv = -0.96 + (yv + 0.96) * 0.2;
+      const deadStep = (Math.sin(th) >= 0 ? -1 : 1) * (deadErr / (1 + fb_lin * 0.65)) * 0.7;
+      const rip = rippleAmp * Math.sin(pulses * th);
+      const y = midY - Math.max(-1.05, Math.min(1.05, yv + deadStep + rip)) * (ph * 0.41);
+      if (px === 0) ctx1.moveTo(pad.l + px, y);
+      else ctx1.lineTo(pad.l + px, y);
+    }
+    ctx1.stroke();
+
+    // Draw Harmonic Spectrum Canvas
+    const cv2 = document.getElementById("cv_cd_spec");
+    const ctx2 = cv2.getContext("2d");
+    const H2 = cv2.height;
+    drawGrid(ctx2, W, H2, pad, 9, 5, "谐波阶次 (1 kHz 基波)", "幅度 (dBc)", "音频带内谐波频谱 (AES17 20 kHz 滤波后)");
+    const ph2 = H2 - pad.t - pad.b;
+    const harms = [
+      { n: 1, db: 0, lbl: "f1" },
+      { n: 2, db: 20 * Math.log10(Math.max(1e-6, h2)), lbl: "2f1" },
+      { n: 3, db: 20 * Math.log10(Math.max(1e-6, h3)), lbl: "3f1" },
+      { n: 4, db: 20 * Math.log10(Math.max(1e-6, h2 * 0.35)), lbl: "4f1" },
+      { n: 5, db: 20 * Math.log10(Math.max(1e-6, h5)), lbl: "5f1" },
+      { n: 6, db: 20 * Math.log10(Math.max(1e-6, h2 * 0.2)), lbl: "6f1" },
+      { n: 7, db: 20 * Math.log10(Math.max(1e-6, h7)), lbl: "7f1" },
+      { n: 8, db: -115, lbl: "8f1" },
+      { n: 9, db: 20 * Math.log10(Math.max(1e-6, h7 * 0.65)), lbl: "9f1" },
+    ];
+    harms.forEach((h, idx) => {
+      const cx = pad.l + ((idx + 0.5) / harms.length) * pw;
+      const clamped = Math.max(-120, Math.min(0, h.db));
+      const barH = ((clamped + 120) / 120) * ph2;
+      ctx2.fillStyle = h.n === 1 ? cssVar("--good") : h.n % 2 === 1 ? cssVar("--warn") : cssVar("--accent-2");
+      ctx2.fillRect(cx - 16, pad.t + ph2 - barH, 32, barH);
+      ctx2.fillStyle = cssVar("--muted");
+      ctx2.font = "11px sans-serif";
+      ctx2.fillText(h.lbl, cx - 10, H2 - 9);
+      ctx2.fillStyle = cssVar("--text");
+      ctx2.fillText(clamped.toFixed(0) + "dB", cx - 17, pad.t + ph2 - barH - 5);
+    });
+  }
+
+  // ==================== TAB 2: Current-Steering DAC & DEM ====================
+  let dacSeed = 42;
+  function mulberry32(a) {
+    return function () {
+      let t = (a += 0x6d2b79f5);
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randn(rng) {
+    const u = Math.max(1e-9, rng());
+    const v = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  function renderDAC() {
+    const bits = parseInt(document.getElementById("dac_bits").value, 10);
+    const msb = Math.min(bits - 1, parseInt(document.getElementById("dac_msb").value, 10));
+    const sigPct = parseFloat(document.getElementById("dac_sig").value);
+    const dem = document.getElementById("dac_dem").value;
+    const finRatio = parseFloat(document.getElementById("dac_fin").value);
+
+    const nTherm = (1 << msb) - 1;
+    document.getElementById("dac_bits_val").textContent = bits + " bit";
+    document.getElementById("dac_msb_val").textContent = msb + " bit (" + nTherm + " 单元)";
+    document.getElementById("dac_sig_val").textContent = sigPct.toFixed(2) + "%";
+    document.getElementById("dac_fin_val").textContent = finRatio.toFixed(3);
+    document.getElementById("dac_glitch").textContent = (1 << msb) + "×";
+
+    const rng = mulberry32(dacSeed);
+    const sigma = sigPct / 100;
+    const lsbBits = bits - msb;
+    const thermWeight = 1 << lsbBits;
+    const fullScale = (1 << bits) - 1;
+
+    // Generate thermometer elements & binary LSB elements
+    const thermErr = [];
+    let meanErr = 0;
+    for (let i = 0; i < Math.max(1, nTherm); i++) {
+      const e = randn(rng) * sigma;
+      thermErr.push(e);
+      meanErr += e;
+    }
+    meanErr /= Math.max(1, nTherm);
+    for (let i = 0; i < thermErr.length; i++) thermErr[i] -= meanErr; // normalize full scale
+
+    const binErr = [];
+    for (let b = 0; b < lsbBits; b++) {
+      const w = 1 << b;
+      binErr.push(randn(rng) * (sigma / Math.sqrt(Math.max(1, w / thermWeight))));
+    }
+
+    // Static INL curve (sampled at 128 points)
+    const inlPts = [];
+    let maxInl = 0;
+    for (let k = 0; k < 128; k++) {
+      const code = Math.round((k / 127) * fullScale);
+      const tCode = code >> lsbBits;
+      const bCode = code & ((1 << lsbBits) - 1);
+      let ideal = code;
+      let actual = 0;
+      for (let i = 0; i < tCode; i++) actual += thermWeight * (1 + thermErr[i]);
+      for (let b = 0; b < lsbBits; b++) {
+        if ((bCode >> b) & 1) actual += (1 << b) * (1 + binErr[b] * 0.25);
+      }
+      const inl = actual - ideal;
+      inlPts.push(inl);
+      if (Math.abs(inl) > maxInl) maxInl = Math.abs(inl);
+    }
+
+    // Time-domain simulation (N=256 coherent bins)
+    const N = 256;
+    const binFund = Math.max(3, Math.round(finRatio * N) | 1);
+    const samples = new Float64Array(N);
+    let ptr = 0;
+    const rngDem = mulberry32(dacSeed + 999);
+
+    for (let n = 0; n < N; n++) {
+      const x = 0.5 + 0.48 * Math.sin((2 * Math.PI * binFund * n) / N);
+      const code = Math.max(0, Math.min(fullScale, Math.round(x * fullScale)));
+      const tCode = code >> lsbBits;
+      const bCode = code & ((1 << lsbBits) - 1);
+      let out = 0;
+      if (nTherm > 0) {
+        if (dem === "none") {
+          for (let i = 0; i < tCode; i++) out += thermWeight * (1 + thermErr[i]);
+        } else if (dem === "dwa") {
+          for (let i = 0; i < tCode; i++) {
+            out += thermWeight * (1 + thermErr[(ptr + i) % nTherm]);
+          }
+          ptr = (ptr + tCode) % nTherm;
+        } else {
+          // Random DEM shuffle subset
+          const start = Math.floor(rngDem() * nTherm);
+          const step = ((Math.floor(rngDem() * nTherm) | 1) % nTherm) || 1;
+          for (let i = 0; i < tCode; i++) {
+            out += thermWeight * (1 + thermErr[(start + i * step) % nTherm]);
+          }
+        }
+      }
+      for (let b = 0; b < lsbBits; b++) {
+        if ((bCode >> b) & 1) out += (1 << b) * (1 + binErr[b] * 0.25);
+      }
+      samples[n] = out / fullScale - 0.5;
+    }
+
+    // DFT magnitude (dBc)
+    const half = N / 2;
+    const mag = new Float64Array(half);
+    for (let k = 1; k < half; k++) {
+      let re = 0, im = 0;
+      for (let n = 0; n < N; n++) {
+        const ang = (2 * Math.PI * k * n) / N;
+        re += samples[n] * Math.cos(ang);
+        im -= samples[n] * Math.sin(ang);
+      }
+      mag[k] = Math.sqrt(re * re + im * im);
+    }
+    const fundMag = Math.max(1e-12, mag[binFund]);
+    let maxSpur = 1e-12;
+    let noisePow = 0;
+    for (let k = 1; k < half; k++) {
+      if (k === binFund) continue;
+      if (mag[k] > maxSpur) maxSpur = mag[k];
+      noisePow += mag[k] * mag[k];
+    }
+    const sfdr = 20 * Math.log10(fundMag / maxSpur);
+    const sndr = 10 * Math.log10((fundMag * fundMag) / Math.max(1e-18, noisePow));
+    const enob = (sndr - 1.76) / 6.02;
+
+    const sfdrEl = document.getElementById("dac_sfdr");
+    sfdrEl.textContent = sfdr.toFixed(1) + " dBc";
+    sfdrEl.className = "v " + (sfdr >= 68 ? "good" : sfdr >= 52 ? "warn" : "bad");
+    document.getElementById("dac_enob").textContent = Math.max(1, enob).toFixed(2) + " bit";
+    document.getElementById("dac_inl").textContent = maxInl.toFixed(2) + " LSB";
+
+    // Plot Spectrum
+    const cv1 = document.getElementById("cv_dac_spec");
+    const ctx1 = cv1.getContext("2d");
+    const W = cv1.width, H1 = cv1.height;
+    const pad = { l: 52, r: 20, t: 30, b: 26 };
+    drawGrid(ctx1, W, H1, pad, 8, 5, "归一化频率 f / f_s (0 → 0.5)", "幅度 (dBc)", "电流舵 DAC 输出频谱 (256 点相干 FFT · DEM 失配整形效应)");
+    const pw = W - pad.l - pad.r, ph = H1 - pad.t - pad.b;
+
+    ctx1.strokeStyle = cssVar("--accent");
+    ctx1.lineWidth = 1.6;
+    ctx1.beginPath();
+    for (let k = 1; k < half; k++) {
+      const db = Math.max(-110, 20 * Math.log10(Math.max(1e-7, mag[k] / fundMag)));
+      const x = pad.l + (k / half) * pw;
+      const y = pad.t + ((-db) / 110) * ph;
+      if (k === 1) ctx1.moveTo(x, y);
+      else ctx1.lineTo(x, y);
+    }
+    ctx1.stroke();
+
+    // Mark SFDR floor line
+    const ySpur = pad.t + (Math.min(110, sfdr) / 110) * ph;
+    ctx1.strokeStyle = cssVar("--warn");
+    ctx1.setLineDash([5, 4]);
+    ctx1.beginPath();
+    ctx1.moveTo(pad.l, ySpur);
+    ctx1.lineTo(W - pad.r, ySpur);
+    ctx1.stroke();
+    ctx1.setLineDash([]);
+    ctx1.fillStyle = cssVar("--warn");
+    ctx1.font = "11px sans-serif";
+    ctx1.fillText("SFDR = " + sfdr.toFixed(1) + " dBc", W - pad.r - 118, ySpur - 5);
+
+    // Plot INL
+    const cv2 = document.getElementById("cv_dac_inl");
+    const ctx2 = cv2.getContext("2d");
+    const H2 = cv2.height;
+    drawGrid(ctx2, W, H2, pad, 8, 4, "DAC 输入数字码字 (0 → FS)", "INL (LSB)", "静态积分非线性 INL 曲线 (未加 DEM 时的原始物理阵列误差)");
+    const ph2 = H2 - pad.t - pad.b;
+    const scaleY = Math.max(1.0, maxInl * 1.25);
+    ctx2.strokeStyle = cssVar("--accent-2");
+    ctx2.lineWidth = 2;
+    ctx2.beginPath();
+    inlPts.forEach((v, i) => {
+      const x = pad.l + (i / (inlPts.length - 1)) * pw;
+      const y = pad.t + ph2 / 2 - (v / scaleY) * (ph2 * 0.44);
+      if (i === 0) ctx2.moveTo(x, y);
+      else ctx2.lineTo(x, y);
+    });
+    ctx2.stroke();
+  }
+
+  document.getElementById("dac_reseed").addEventListener("click", () => {
+    dacSeed = (dacSeed * 1664525 + 1013904223) >>> 0;
+    renderDAC();
+  });
+
+  // ==================== TAB 3: Wilkinson & Microstrip Coupler ====================
+  function cAdd(a, b) { return [a[0] + b[0], a[1] + b[1]]; }
+  function cSub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
+  function cMul(a, b) { return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]; }
+  function cDiv(a, b) {
+    const d = b[0] * b[0] + b[1] * b[1] + 1e-18;
+    return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d];
+  }
+  function cAbs(a) { return Math.hypot(a[0], a[1]); }
+
+  // Exact even/odd mode Wilkinson S-parameters at normalized frequency u = f / f0
+  function wilkinsonS(u, Z0, Zb, Riso) {
+    const th = (Math.PI / 2) * u;
+    const ct = Math.cos(th), st = Math.sin(th);
+    // Even mode: Port 1 sees 2*Z0, Port 2 sees Z0, TL of Zb, theta
+    // ABCD of TL: A=ct, B=j Zb st, C=j st / Zb, D=ct
+    const A = [ct, 0], B = [0, Zb * st], C = [0, st / Zb], D = [ct, 0];
+    // For asymmetric ports Zs = 2*Z0 (port 1 even), Zl = Z0 (port 2 even)
+    const Zs = 2 * Z0, Zl = Z0;
+    const denE = cAdd(cAdd(cMul(A, [Zl, 0]), B), cAdd(cMul(C, [Zs * Zl, 0]), cMul(D, [Zs, 0])));
+    const s11e = cDiv(cSub(cAdd(cMul(A, [Zl, 0]), B), cAdd(cMul(C, [Zs * Zl, 0]), cMul(D, [Zs, 0]))), denE);
+    const s22e = cDiv(cSub(cAdd(cMul(D, [Zs, 0]), B), cAdd(cMul(C, [Zs * Zl, 0]), cMul(A, [Zl, 0]))), denE);
+    const s21e = cDiv([2 * Math.sqrt(Zs * Zl), 0], denE);
+
+    // Odd mode: Port 1 is shorted to ground, Port 2 has Riso/2 to ground in parallel with shorted TL Zb
+    // Y_in_odd = Y_R + Y_tl_short = 2/Riso + (-j cot(th) / Zb)
+    const yR = 2 / Riso;
+    const yTL = Math.abs(st) < 1e-6 ? -1e6 : -ct / (Zb * st);
+    const YinO = [yR, yTL];
+    const Y0 = [1 / Z0, 0];
+    const s22o = cDiv(cSub(Y0, YinO), cAdd(Y0, YinO));
+
+    const S11 = s11e;
+    const S21 = [s21e[0] / Math.SQRT2, s21e[1] / Math.SQRT2];
+    const S23 = [0.5 * (s22e[0] - s22o[0]), 0.5 * (s22e[1] - s22o[1])];
+    return {
+      s11: 20 * Math.log10(Math.max(1e-5, cAbs(S11))),
+      s21: 20 * Math.log10(Math.max(1e-5, cAbs(S21))),
+      s23: 20 * Math.log10(Math.max(1e-5, cAbs(S23))),
+    };
+  }
+
+  function renderWilkinson() {
+    const f0 = parseFloat(document.getElementById("wk_f0").value);
+    const Riso = parseFloat(document.getElementById("wk_r").value);
+    const Zb = parseFloat(document.getElementById("wk_zb").value);
+    const er = parseFloat(document.getElementById("wk_er").value);
+    const c_db = parseFloat(document.getElementById("wk_c").value);
+    const Z0 = 50;
+
+    document.getElementById("wk_f0_val").textContent = f0.toFixed(1) + " GHz";
+    document.getElementById("wk_r_val").textContent = Riso + " Ω";
+    document.getElementById("wk_zb_val").textContent = Zb.toFixed(1) + " Ω";
+    document.getElementById("wk_er_val").textContent = er.toFixed(2);
+    document.getElementById("wk_c_val").textContent = c_db.toFixed(1) + " dB";
+
+    const lg_mm = (300 / f0) / Math.sqrt(er);
+    const qtr_mm = lg_mm / 4;
+    const atF0 = wilkinsonS(1.0, Z0, Zb, Riso);
+    const k = Math.pow(10, -c_db / 20);
+    const Z0e = Z0 * Math.sqrt((1 + k) / (1 - k));
+    const Z0o = Z0 * Math.sqrt((1 - k) / (1 + k));
+
+    document.getElementById("wk_len").textContent = qtr_mm.toFixed(2) + " mm";
+    const s11El = document.getElementById("wk_s11");
+    s11El.textContent = atF0.s11.toFixed(1) + " dB";
+    s11El.className = "v " + (atF0.s11 <= -20 ? "good" : atF0.s11 <= -12 ? "warn" : "bad");
+    const s23El = document.getElementById("wk_s23");
+    s23El.textContent = atF0.s23.toFixed(1) + " dB";
+    s23El.className = "v " + (atF0.s23 <= -20 ? "good" : atF0.s23 <= -12 ? "warn" : "bad");
+    document.getElementById("wk_zeo").textContent = Z0e.toFixed(1) + " / " + Z0o.toFixed(1) + " Ω";
+
+    // Plot S-parameters over 0.2*f0 to 1.8*f0
+    const cv1 = document.getElementById("cv_wk_sparam");
+    const ctx1 = cv1.getContext("2d");
+    const W = cv1.width, H1 = cv1.height;
+    const pad = { l: 52, r: 22, t: 30, b: 26 };
+    drawGrid(ctx1, W, H1, pad, 8, 5, "归一化频率 f / f_0 (0.2 → 1.8)", "S 参数 (dB)", "威尔金森功分器宽带 S 参数: |S21| 绿 · |S11| 蓝 · |S23| 紫");
+    const pw = W - pad.l - pad.r, ph = H1 - pad.t - pad.b;
+
+    function plotCurve(key, color) {
+      ctx1.strokeStyle = color;
+      ctx1.lineWidth = 2.2;
+      ctx1.beginPath();
+      const steps = 160;
+      for (let i = 0; i <= steps; i++) {
+        const u = 0.2 + (1.6 * i) / steps;
+        const val = Math.max(-50, Math.min(0, wilkinsonS(u, Z0, Zb, Riso)[key]));
+        const x = pad.l + (i / steps) * pw;
+        const y = pad.t + ((-val) / 50) * ph;
+        if (i === 0) ctx1.moveTo(x, y);
+        else ctx1.lineTo(x, y);
+      }
+      ctx1.stroke();
+    }
+    plotCurve("s21", cssVar("--good"));
+    plotCurve("s11", cssVar("--accent"));
+    plotCurve("s23", cssVar("--accent-2"));
+
+    // Center frequency marker
+    const x0 = pad.l + pw * 0.5;
+    ctx1.strokeStyle = cssVar("--warn");
+    ctx1.setLineDash([4, 4]);
+    ctx1.beginPath();
+    ctx1.moveTo(x0, pad.t);
+    ctx1.lineTo(x0, H1 - pad.b);
+    ctx1.stroke();
+    ctx1.setLineDash([]);
+    ctx1.fillStyle = cssVar("--warn");
+    ctx1.font = "11px sans-serif";
+    ctx1.fillText("f0 = " + f0.toFixed(1) + " GHz", x0 + 6, pad.t + 14);
+
+    // Draw Microstrip Topology Diagram
+    const cv2 = document.getElementById("cv_wk_geom");
+    const ctx2 = cv2.getContext("2d");
+    const H2 = cv2.height;
+    ctx2.clearRect(0, 0, W, H2);
+    ctx2.fillStyle = cssVar("--canvas-bg");
+    ctx2.fillRect(0, 0, W, H2);
+    ctx2.fillStyle = cssVar("--text");
+    ctx2.font = "bold 12px sans-serif";
+    ctx2.fillText("微带威尔金森功分器拓扑示意 (Z0 = 50 Ω)", 18, 22);
+
+    const cy = H2 / 2 + 8;
+    // Copper trace style
+    ctx2.strokeStyle = "#f59e0b";
+    ctx2.lineWidth = 10;
+    ctx2.lineCap = "round";
+    // Port 1 feed
+    ctx2.beginPath();
+    ctx2.moveTo(60, cy);
+    ctx2.lineTo(190, cy);
+    ctx2.stroke();
+    // Upper & lower quarter-wave arms
+    ctx2.lineWidth = 7;
+    ctx2.beginPath();
+    ctx2.moveTo(190, cy);
+    ctx2.quadraticCurveTo(320, cy - 58, 480, cy - 42);
+    ctx2.moveTo(190, cy);
+    ctx2.quadraticCurveTo(320, cy + 58, 480, cy + 42);
+    ctx2.stroke();
+    // Output feeds
+    ctx2.lineWidth = 10;
+    ctx2.beginPath();
+    ctx2.moveTo(480, cy - 42);
+    ctx2.lineTo(640, cy - 42);
+    ctx2.moveTo(480, cy + 42);
+    ctx2.lineTo(640, cy + 42);
+    ctx2.stroke();
+    // Isolation resistor
+    ctx2.fillStyle = cssVar("--bad");
+    ctx2.fillRect(471, cy - 22, 18, 44);
+    ctx2.strokeStyle = cssVar("--text");
+    ctx2.lineWidth = 2;
+    ctx2.beginPath();
+    ctx2.moveTo(480, cy - 42);
+    ctx2.lineTo(480, cy - 22);
+    ctx2.moveTo(480, cy + 22);
+    ctx2.lineTo(480, cy + 42);
+    ctx2.stroke();
+
+    ctx2.fillStyle = cssVar("--text");
+    ctx2.font = "12px sans-serif";
+    ctx2.fillText("Port 1 (50 Ω)", 62, cy - 16);
+    ctx2.fillText("λg/4 = " + qtr_mm.toFixed(2) + " mm, Zb = " + Zb.toFixed(1) + " Ω", 250, cy - 52);
+    ctx2.fillText("R_iso = " + Riso + " Ω", 498, cy + 4);
+    ctx2.fillText("Port 2 (-3 dB)", 555, cy - 56);
+    ctx2.fillText("Port 3 (-3 dB)", 555, cy + 62);
+  }
+
+  function renderAll() {
+    renderClassD();
+    renderDAC();
+    renderWilkinson();
+  }
+
+  document.querySelectorAll("input, select").forEach((el) => {
+    el.addEventListener("input", renderAll);
+    el.addEventListener("change", renderAll);
+  });
+  renderAll();
+})();
+</script>
+</body>
+</html>
