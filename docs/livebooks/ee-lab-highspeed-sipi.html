@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>高速 SI/PI、传输线反射与 CMOS 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --panel: #0b1220;
+    --line: #334155;
+    --txt: #e2e8f0;
+    --muted: #94a3b8;
+    --acc: #14b8a6;
+    --acc2: #38bdf8;
+    --warn: #f59e0b;
+    --bad: #f43f5e;
+    --good: #34d399;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--txt);
+    padding: 18px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .hdr h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(20, 184, 166, 0.16);
+    color: var(--acc);
+    border: 1px solid var(--acc);
+    font-weight: 600;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .tab {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { border-color: var(--acc); color: #f8fafc; }
+  .tab.active {
+    background: var(--acc);
+    color: #042f2e;
+    border-color: var(--acc);
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .ctrl { margin-bottom: 11px; }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    margin-bottom: 4px;
+  }
+  .ctrl label b { color: #f8fafc; font-family: ui-monospace, monospace; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--acc); cursor: pointer; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .btn {
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .btn:hover { background: var(--acc); color: #042f2e; border-color: var(--acc); }
+  .kpi {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .kpi-box {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .kpi-k { font-size: 11px; color: var(--muted); }
+  .kpi-v {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--acc);
+    margin-top: 2px;
+    font-family: ui-monospace, monospace;
+  }
+  canvas {
+    width: 100%;
+    height: 330px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: block;
+  }
+  .note {
+    font-size: 12px;
+    color: #cbd5e1;
+    line-height: 1.6;
+    margin-top: 10px;
+    padding: 10px;
+    background: var(--bg);
+    border-radius: 8px;
+    border-left: 3px solid var(--acc);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>高速 SI/PI、传输线反射与 CMOS 实验室</h1>
+      <div class="sub">Baker Ch.10–12 · Bogatin · 王剑宇 Ch.2,8 · 毛忠宇 Ch.4,11 · Nagy Ch.11,13 · 覆盖节点 201–214</div>
+    </div>
+    <span class="badge">数字逻辑与高速硬件 · Livebook #3</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="tline">1. 传输线反射网格图 (Γ_S / Γ_L)</button>
+    <button class="tab" data-tab="pdn">2. PDN 目标阻抗与去耦谐振 Z(f)</button>
+    <button class="tab" data-tab="cmos">3. CMOS 反相器 VTC 与动态功耗 P = αCV²f</button>
+  </div>
+
+  <!-- TAB 1: TRANSMISSION LINE LATTICE -->
+  <section id="tab-tline" class="panel active">
+    <div class="grid">
+      <div class="card">
+        <div class="ctrl"><label>驱动源内阻 R_S (Ω) <b id="vRs">15</b></label><input id="sRs" type="range" min="2" max="150" step="1" value="15"></div>
+        <div class="ctrl"><label>传输线特征阻抗 Z₀ (Ω) <b id="vZ0">50</b></label><input id="sZ0" type="range" min="25" max="120" step="1" value="50"></div>
+        <div class="ctrl"><label>负载端接阻抗 R_L (Ω, ≥1000≈开路) <b id="vRl">1000</b></label><input id="sRl" type="range" min="10" max="1000" step="5" value="1000"></div>
+        <div class="ctrl"><label>驱动摆幅 V_DD (V) <b id="vVddT">3.3</b></label><input id="sVddT" type="range" min="1.0" max="5.0" step="0.1" value="3.3"></div>
+        <div class="ctrl"><label>单程飞行延时 t_pd (ns) <b id="vTd">1.0</b></label><input id="sTd" type="range" min="0.2" max="3.0" step="0.1" value="1.0"></div>
+        <div class="presets">
+          <button class="btn" onclick="setTline(15,50,1000)">未端接过冲</button>
+          <button class="btn" onclick="setTline(50,50,1000)">源端串联匹配</button>
+          <button class="btn" onclick="setTline(15,50,50)">终端并联匹配</button>
+          <button class="btn" onclick="setTline(100,50,1000)">欠驱动台阶</button>
+        </div>
+        <div class="note">
+          <b>反射系数：</b>Γ_S = (R_S − Z₀)/(R_S + Z₀)，Γ_L = (R_L − Z₀)/(R_L + Z₀)。<br/>
+          源端串联匹配（R_S = Z₀）使入射波为 V_DD/2，在开路负载翻倍至 V_DD 后回到源端被 Γ_S = 0 完全吸收，零过冲！
+        </div>
+      </div>
+      <div class="card">
+        <div class="kpi">
+          <div class="kpi-box"><div class="kpi-k">源端反射系数 Γ_S</div><div class="kpi-v" id="kGs">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">负载反射系数 Γ_L</div><div class="kpi-v" id="kGl">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">初始入射电压 V₁⁺</div><div class="kpi-v" id="kV1">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">负载峰值过冲</div><div class="kpi-v" id="kPeak">—</div></div>
+        </div>
+        <canvas id="cvTline" width="720" height="330"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:#38bdf8"></i>左：反射网格 (Lattice Diagram)</span>
+          <span><i class="dot" style="background:#34d399"></i>右：负载端电压 V_load(t)</span>
+          <span><i class="dot" style="background:#f59e0b"></i>右：源端电压 V_src(t)</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: PDN TARGET IMPEDANCE & DECOUPLING -->
+  <section id="tab-pdn" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="ctrl"><label>内核电源 V_DD (V) <b id="vPdnV">1.2</b></label><input id="sPdnV" type="range" min="0.8" max="5.0" step="0.1" value="1.2"></div>
+        <div class="ctrl"><label>允许纹波容限 (%) <b id="vRip">5.0</b></label><input id="sRip" type="range" min="1" max="10" step="0.5" value="5"></div>
+        <div class="ctrl"><label>瞬态电流阶跃 ΔI (A) <b id="vDi">4.0</b></label><input id="sDi" type="range" min="0.5" max="20" step="0.5" value="4.0"></div>
+        <div class="ctrl"><label>Bulk 钽/陶瓷 C₁ (µF) · ESL 3.5nH <b id="vC1">22</b></label><input id="sC1" type="range" min="4.7" max="100" step="1" value="22"></div>
+        <div class="ctrl"><label>中频 MLCC C₂ (µF) · ESL 0.8nH <b id="vC2">1.0</b></label><input id="sC2" type="range" min="0.1" max="10" step="0.1" value="1.0"></div>
+        <div class="ctrl"><label>高频 0402/0612 C₃ (nF) · ESL 0.4nH <b id="vC3">100</b></label><input id="sC3" type="range" min="10" max="470" step="10" value="100"></div>
+        <div class="ctrl"><label>高频并联电容颗数 N₃ <b id="vN3">4</b></label><input id="sN3" type="range" min="1" max="12" step="1" value="4"></div>
+        <div class="note">
+          <b>目标阻抗：</b>Z_target = (V_DD × 纹波%) / ΔI。<br/>
+          单颗电容阻抗呈“浴盆曲线”：低于自谐振频率 f₀ = 1/(2π√(LC)) 呈容性，高于 f₀ 呈感性；多容值并联可展宽低阻抗带，但需警惕并联反谐振峰。
+        </div>
+      </div>
+      <div class="card">
+        <div class="kpi">
+          <div class="kpi-box"><div class="kpi-k">PDN 目标阻抗 Z_target</div><div class="kpi-v" id="kZt">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">C₁ 自谐振频率 f₀₁</div><div class="kpi-v" id="kF1">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">C₃ 自谐振频率 f₀₃</div><div class="kpi-v" id="kF3">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">100k–100M 峰值阻抗</div><div class="kpi-v" id="kZmax">—</div></div>
+        </div>
+        <canvas id="cvPdn" width="720" height="330"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:#f43f5e"></i>Z_target 目标阻抗红线</span>
+          <span><i class="dot" style="background:#14b8a6"></i>并联合成 PDN |Z_total(f)|</span>
+          <span><i class="dot" style="background:#64748b"></i>各单级电容 |Z_i(f)| 虚线</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: CMOS INVERTER VTC & DYNAMIC POWER -->
+  <section id="tab-cmos" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="ctrl"><label>供电电压 V_DD (V) <b id="vCmosV">1.80</b></label><input id="sCmosV" type="range" min="0.8" max="3.3" step="0.05" value="1.8"></div>
+        <div class="ctrl"><label>强度比 k_n/k_p (NMOS/PMOS) <b id="vRatio">1.0</b></label><input id="sRatio" type="range" min="0.25" max="4.0" step="0.05" value="1.0"></div>
+        <div class="ctrl"><label>负载电容 C_L (pF) <b id="vCl">10.0</b></label><input id="sCl" type="range" min="1" max="50" step="1" value="10"></div>
+        <div class="ctrl"><label>时钟频率 f (MHz) <b id="vFreq">250</b></label><input id="sFreq" type="range" min="10" max="1000" step="10" value="250"></div>
+        <div class="ctrl"><label>翻转活动因子 α <b id="vAlpha">0.50</b></label><input id="sAlpha" type="range" min="0.05" max="1.0" step="0.05" value="0.50"></div>
+        <div class="note">
+          <b>CMOS 反相器：</b>开关阈值 V_M = (V_DD − |V_tp| + √(k_n/k_p)·V_tn) / (1 + √(k_n/k_p))。<br/>
+          <b>动态功耗：</b>P_dyn = α · C_L · V_DD² · f；降低 V_DD 带来平方级节能收益，是现代 DVFS 降功耗的核心机制。
+        </div>
+      </div>
+      <div class="card">
+        <div class="kpi">
+          <div class="kpi-box"><div class="kpi-k">开关阈值 V_M</div><div class="kpi-v" id="kVm">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">噪声容限 NM_L / NM_H</div><div class="kpi-v" id="kNm">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">动态功耗 P_dyn</div><div class="kpi-v" id="kPdyn">—</div></div>
+          <div class="kpi-box"><div class="kpi-k">单次翻转能耗 E_sw</div><div class="kpi-v" id="kEsw">—</div></div>
+        </div>
+        <canvas id="cvCmos" width="720" height="330"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background:#38bdf8"></i>左：电压传输特性 V_out(V_in)</span>
+          <span><i class="dot" style="background:#f59e0b"></i>左：V_out = V_in 与 V_M 交点</span>
+          <span><i class="dot" style="background:#34d399"></i>右：P_dyn 随 V_DD² 二次曲线</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// Tab switching
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    drawAll();
+  });
+});
+
+// ===== TAB 1: TRANSMISSION LINE LATTICE =====
+function setTline(rs, z0, rl) {
+  sRs.value = rs; sZ0.value = z0; sRl.value = rl;
+  drawTline();
+}
+['sRs','sZ0','sRl','sVddT','sTd'].forEach(id => document.getElementById(id).addEventListener('input', drawTline));
+
+function drawTline() {
+  const Rs = +sRs.value, Z0 = +sZ0.value, RlRaw = +sRl.value, Vdd = +sVddT.value, td = +sTd.value;
+  const Rl = RlRaw >= 1000 ? 1e9 : RlRaw;
+  vRs.textContent = Rs;
+  vZ0.textContent = Z0;
+  vRl.textContent = RlRaw >= 1000 ? '∞ (开路)' : RlRaw;
+  vVddT.textContent = Vdd.toFixed(1);
+  vTd.textContent = td.toFixed(1);
+
+  const Gs = (Rs - Z0) / (Rs + Z0);
+  const Gl = Rl >= 1e8 ? 1.0 : (Rl - Z0) / (Rl + Z0);
+  const V1 = Vdd * Z0 / (Rs + Z0);
+
+  // Simulate 10 bounces
+  const bounces = 10;
+  const loadEvents = [{t: 0, v: 0}];
+  const srcEvents = [{t: 0, v: V1}];
+  let vLoad = 0, vSrc = V1, wave = V1;
+  let peakLoad = 0;
+
+  for (let k = 1; k <= bounces; k++) {
+    if (k % 2 === 1) {
+      // Arrives at Load at t = k * td
+      const refl = wave * Gl;
+      vLoad += wave + refl;
+      if (vLoad > peakLoad) peakLoad = vLoad;
+      loadEvents.push({t: k * td, v: vLoad});
+      wave = refl;
+    } else {
+      // Arrives at Source at t = k * td
+      const refl = wave * Gs;
+      vSrc += wave + refl;
+      srcEvents.push({t: k * td, v: vSrc});
+      wave = refl;
+    }
+  }
+  const Vsteady = Rl >= 1e8 ? Vdd : Vdd * Rl / (Rs + Rl);
+  const overshootPct = Vsteady > 0 ? Math.max(0, (peakLoad - Vsteady) / Vsteady * 100) : 0;
+
+  kGs.textContent = Gs.toFixed(3);
+  kGl.textContent = Gl.toFixed(3);
+  kV1.textContent = V1.toFixed(2) + ' V';
+  kPeak.textContent = peakLoad.toFixed(2) + ' V (+' + overshootPct.toFixed(0) + '%)';
+  kPeak.style.color = overshootPct > 15 ? '#f43f5e' : (overshootPct > 5 ? '#f59e0b' : '#34d399');
+
+  const cv = document.getElementById('cvTline'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left half: Lattice diagram (x: 35..245, y: 35..295)
+  const lx1 = 55, lx2 = 225, ly1 = 40, ly2 = 295;
+  ctx.strokeStyle = '#475569'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(lx1, ly1); ctx.lineTo(lx1, ly2); ctx.moveTo(lx2, ly1); ctx.lineTo(lx2, ly2); ctx.stroke();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '12px monospace';
+  ctx.fillText('源端 (R_S)', lx1 - 30, 24);
+  ctx.fillText('负载 (R_L)', lx2 - 30, 24);
+
+  let curWave = V1;
+  const maxSteps = 8;
+  const dy = (ly2 - ly1) / maxSteps;
+  for (let k = 0; k < maxSteps; k++) {
+    const yA = ly1 + k * dy, yB = ly1 + (k + 1) * dy;
+    const fromL = (k % 2 === 0);
+    const xA = fromL ? lx1 : lx2;
+    const xB = fromL ? lx2 : lx1;
+    const alpha = Math.max(0.2, Math.min(1, Math.abs(curWave) / (Vdd * 0.6)));
+    ctx.strokeStyle = curWave >= 0 ? `rgba(56,189,248,${alpha})` : `rgba(244,63,94,${alpha})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(xA, yA); ctx.lineTo(xB, yB); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace';
+    ctx.fillText((curWave >= 0 ? '+' : '') + curWave.toFixed(2) + 'V', (lx1 + lx2) / 2 - 22, (yA + yB) / 2 - 3);
+    curWave *= (fromL ? Gl : Gs);
+  }
+
+  // Right half: Time-domain step waveforms (x: 295..695, y: 35..295)
+  const rx1 = 300, rx2 = 695, ry1 = 35, ry2 = 290;
+  const tMax = bounces * td;
+  const vMax = Math.max(Vdd * 1.5, peakLoad * 1.15, 2.0);
+
+  // Grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const yy = ry2 - (i / 4) * (ry2 - ry1);
+    ctx.beginPath(); ctx.moveTo(rx1, yy); ctx.lineTo(rx2, yy); ctx.stroke();
+    ctx.fillStyle = '#64748b'; ctx.font = '10px monospace';
+    ctx.fillText(((i / 4) * vMax).toFixed(1) + 'V', rx1 - 36, yy + 3);
+  }
+  // Vdd steady line
+  const ySteady = ry2 - (Vsteady / vMax) * (ry2 - ry1);
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#475569';
+  ctx.beginPath(); ctx.moveTo(rx1, ySteady); ctx.lineTo(rx2, ySteady); ctx.stroke();
+  ctx.setLineDash([]);
+
+  function plotStep(events, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.beginPath();
+    for (let i = 0; i < events.length; i++) {
+      const x = rx1 + (events[i].t / tMax) * (rx2 - rx1);
+      const y = ry2 - (events[i].v / vMax) * (ry2 - ry1);
+      if (i === 0) ctx.moveTo(x, y);
+      else {
+        const prevY = ry2 - (events[i - 1].v / vMax) * (ry2 - ry1);
+        ctx.lineTo(x, prevY);
+        ctx.lineTo(x, y);
+      }
+    }
+    const lastY = ry2 - (events[events.length - 1].v / vMax) * (ry2 - ry1);
+    ctx.lineTo(rx2, lastY);
+    ctx.stroke();
+  }
+  plotStep(srcEvents, '#f59e0b');
+  plotStep(loadEvents, '#34d399');
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
+  ctx.fillText('时间 t (0 → ' + tMax.toFixed(1) + ' ns)', (rx1 + rx2) / 2 - 55, 314);
+}
+
+// ===== TAB 2: PDN IMPEDANCE Z(f) =====
+['sPdnV','sRip','sDi','sC1','sC2','sC3','sN3'].forEach(id => document.getElementById(id).addEventListener('input', drawPdn));
+
+function capZ(f, C, esl, esr) {
+  const w = 2 * Math.PI * f;
+  const re = esr;
+  const im = w * esl - 1 / (w * C);
+  return { re, im, mag: Math.hypot(re, im) };
+}
+
+function drawPdn() {
+  const V = +sPdnV.value, rip = +sRip.value, dI = +sDi.value;
+  const C1 = +sC1.value * 1e-6, C2 = +sC2.value * 1e-6, C3 = +sC3.value * 1e-9, N3 = +sN3.value;
+  vPdnV.textContent = V.toFixed(1); vRip.textContent = rip.toFixed(1); vDi.textContent = dI.toFixed(1);
+  vC1.textContent = (+sC1.value).toFixed(1); vC2.textContent = (+sC2.value).toFixed(1);
+  vC3.textContent = (+sC3.value).toFixed(0); vN3.textContent = N3;
+
+  const Zt = (V * (rip / 100)) / dI;
+  const esl1 = 3.5e-9, esr1 = 0.08;
+  const esl2 = 0.8e-9, esr2 = 0.025;
+  const esl3 = 0.4e-9, esr3 = 0.015;
+
+  const f01 = 1 / (2 * Math.PI * Math.sqrt(esl1 * C1));
+  const f03 = 1 / (2 * Math.PI * Math.sqrt(esl3 * C3));
+
+  const cv = document.getElementById('cvPdn'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const px1 = 62, px2 = W - 24, py1 = 28, py2 = H - 40;
+
+  const logFmin = 4, logFmax = 9; // 10kHz to 1GHz
+  const logZmin = -3, logZmax = 1; // 1mOhm to 10 Ohm
+
+  // Grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px monospace';
+  const fLabels = ['10k','100k','1M','10M','100M','1G'];
+  for (let d = 0; d <= 5; d++) {
+    const x = px1 + (d / 5) * (px2 - px1);
+    ctx.beginPath(); ctx.moveTo(x, py1); ctx.lineTo(x, py2); ctx.stroke();
+    ctx.fillText(fLabels[d], x - 12, py2 + 16);
+  }
+  const zLabels = ['1mΩ','10mΩ','0.1Ω','1Ω','10Ω'];
+  for (let d = 0; d <= 4; d++) {
+    const y = py2 - (d / 4) * (py2 - py1);
+    ctx.beginPath(); ctx.moveTo(px1, y); ctx.lineTo(px2, y); ctx.stroke();
+    ctx.fillText(zLabels[d], 10, y + 4);
+  }
+
+  function mapX(f) { return px1 + ((Math.log10(f) - logFmin) / (logFmax - logFmin)) * (px2 - px1); }
+  function mapY(z) {
+    const lz = Math.max(logZmin, Math.min(logZmax, Math.log10(Math.max(1e-4, z))));
+    return py2 - ((lz - logZmin) / (logZmax - logZmin)) * (py2 - py1);
+  }
+
+  // Plot individual dashed curves
+  const comps = [
+    {C: C1, L: esl1, R: esr1, n: 1},
+    {C: C2, L: esl2, R: esr2, n: 2},
+    {C: C3, L: esl3, R: esr3, n: N3}
+  ];
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.2;
+  comps.forEach(c => {
+    ctx.beginPath();
+    for (let i = 0; i <= 200; i++) {
+      const f = Math.pow(10, logFmin + (i / 200) * (logFmax - logFmin));
+      const z = capZ(f, c.C, c.L, c.R).mag / c.n;
+      const x = mapX(f), y = mapY(z);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Plot parallel total impedance (with VRM inductance ~ 40nH + 10mOhm)
+  let maxZInBand = 0;
+  ctx.strokeStyle = '#14b8a6'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 260; i++) {
+    const f = Math.pow(10, logFmin + (i / 260) * (logFmax - logFmin));
+    const w = 2 * Math.PI * f;
+    // VRM branch: R=0.01, L=40nH
+    const vr = 0.01, vi = w * 40e-9;
+    const vd = vr * vr + vi * vi;
+    let yRe = vr / vd, yIm = -vi / vd;
+    comps.forEach(c => {
+      const z = capZ(f, c.C, c.L, c.R);
+      const d = z.re * z.re + z.im * z.im;
+      yRe += c.n * (z.re / d);
+      yIm += c.n * (-z.im / d);
+    });
+    const zTot = 1 / Math.hypot(yRe, yIm);
+    if (f >= 1e5 && f <= 1e8 && zTot > maxZInBand) maxZInBand = zTot;
+    const x = mapX(f), y = mapY(zTot);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Target impedance red line
+  const yZt = mapY(Zt);
+  ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.moveTo(px1, yZt); ctx.lineTo(px2, yZt); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#f43f5e'; ctx.font = '11px monospace';
+  ctx.fillText('Z_target = ' + (Zt * 1000).toFixed(1) + ' mΩ', px2 - 145, Math.max(py1 + 14, yZt - 6));
+
+  kZt.textContent = (Zt * 1000).toFixed(1) + ' mΩ';
+  kF1.textContent = (f01 / 1e3).toFixed(0) + ' kHz';
+  kF3.textContent = (f03 / 1e6).toFixed(1) + ' MHz';
+  kZmax.textContent = (maxZInBand * 1000).toFixed(1) + ' mΩ';
+  kZmax.style.color = maxZInBand <= Zt ? '#34d399' : '#f43f5e';
+}
+
+// ===== TAB 3: CMOS INVERTER VTC & POWER =====
+['sCmosV','sRatio','sCl','sFreq','sAlpha'].forEach(id => document.getElementById(id).addEventListener('input', drawCmos));
+
+function drawCmos() {
+  const Vdd = +sCmosV.value, ratio = +sRatio.value, Cl = +sCl.value, freq = +sFreq.value, alpha = +sAlpha.value;
+  vCmosV.textContent = Vdd.toFixed(2);
+  vRatio.textContent = ratio.toFixed(2);
+  vCl.textContent = Cl.toFixed(1);
+  vFreq.textContent = freq.toFixed(0);
+  vAlpha.textContent = alpha.toFixed(2);
+
+  const Vtn = 0.22 * Vdd, Vtp = 0.22 * Vdd;
+  const r = Math.sqrt(ratio);
+  const Vm = (Vdd - Vtp + r * Vtn) / (1 + r);
+  // Smooth sharp inverter VTC model centered at Vm
+  const gain = 14 + 4 * Vdd;
+  const vtc = (vin) => Vdd / (1 + Math.exp(gain * (vin - Vm) / Vdd));
+
+  // Approximate V_IL and V_IH where |dVout/dVin| = 1
+  let vil = 0, vih = Vdd;
+  const step = Vdd / 300;
+  for (let v = 0; v < Vdd; v += step) {
+    const slope = Math.abs((vtc(v + step) - vtc(v)) / step);
+    if (slope >= 1) { vil = v; break; }
+  }
+  for (let v = Vdd; v > 0; v -= step) {
+    const slope = Math.abs((vtc(v) - vtc(v - step)) / step);
+    if (slope >= 1) { vih = v; break; }
+  }
+  const nmL = Math.max(0, vil);
+  const nmH = Math.max(0, Vdd - vih);
+  const PdynMw = alpha * (Cl * 1e-12) * Vdd * Vdd * (freq * 1e6) * 1e3; // mW
+  const EswPj = (Cl * 1e-12) * Vdd * Vdd * 1e12; // pJ
+
+  kVm.textContent = Vm.toFixed(2) + ' V';
+  kNm.textContent = nmL.toFixed(2) + ' / ' + nmH.toFixed(2) + ' V';
+  kPdyn.textContent = PdynMw.toFixed(2) + ' mW';
+  kEsw.textContent = EswPj.toFixed(1) + ' pJ';
+
+  const cv = document.getElementById('cvCmos'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left: VTC (x: 50..320, y: 30..285)
+  const x1 = 50, x2 = 310, y1 = 30, y2 = 285;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+  // Diagonal Vout = Vin
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(x1, y2); ctx.lineTo(x2, y1); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // VTC Curve
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 150; i++) {
+    const vin = (i / 150) * Vdd;
+    const vout = vtc(vin);
+    const px = x1 + (vin / Vdd) * (x2 - x1);
+    const py = y2 - (vout / Vdd) * (y2 - y1);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Vm dot
+  const mx = x1 + (Vm / Vdd) * (x2 - x1), my = y2 - (Vm / Vdd) * (y2 - y1);
+  ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(mx, my, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px monospace';
+  ctx.fillText('V_in (0 → ' + Vdd.toFixed(2) + 'V)', x1 + 65, y2 + 22);
+  ctx.fillText('V_out', 8, y1 + 14);
+  ctx.fillText('V_M=' + Vm.toFixed(2) + 'V', mx + 8, my - 6);
+
+  // Right: P_dyn vs V_DD quadratic curve (x: 385..695, y: 30..285)
+  const rx1 = 390, rx2 = 695;
+  const pMax = Math.max(5, alpha * (Cl * 1e-12) * 3.3 * 3.3 * (freq * 1e6) * 1e3 * 1.1);
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(rx1, y1, rx2 - rx1, y2 - y1);
+
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.6; ctx.beginPath();
+  for (let i = 0; i <= 120; i++) {
+    const v = 0.5 + (i / 120) * (3.3 - 0.5);
+    const p = alpha * (Cl * 1e-12) * v * v * (freq * 1e6) * 1e3;
+    const px = rx1 + ((v - 0.5) / 2.8) * (rx2 - rx1);
+    const py = y2 - (p / pMax) * (y2 - y1);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Operating point
+  const opx = rx1 + ((Vdd - 0.5) / 2.8) * (rx2 - rx1);
+  const opy = y2 - (PdynMw / pMax) * (y2 - y1);
+  ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(opx, opy, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e2e8f0'; ctx.font = '11px monospace';
+  ctx.fillText('P_dyn = ' + PdynMw.toFixed(1) + ' mW', Math.min(rx2 - 125, opx + 8), Math.max(y1 + 16, opy - 8));
+  ctx.fillText('供电电压 V_DD (0.5V → 3.3V)', rx1 + 58, y2 + 22);
+  ctx.fillText('P_dyn (mW)', rx1 + 6, y1 + 16);
+}
+
+function drawAll() { drawTline(); drawPdn(); drawCmos(); }
+drawAll();
+</script>
+</body>
+</html>

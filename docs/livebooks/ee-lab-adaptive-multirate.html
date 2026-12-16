@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>自适应滤波、多速率与正交 I/Q 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --acc:#38bdf8; --acc2:#34d399; --warn:#fbbf24; --err:#f87171;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1120px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:330px 1fr; gap:16px; }
+  @media(max-width:860px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:12px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  canvas { width:100%; height:310px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .btn { padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; }
+  .btn.active, .btn:hover { background:var(--acc2); color:#0f172a; border-color:var(--acc2); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>自适应滤波、多速率信号处理与正交 I/Q 实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Orfanidis Ch.14 + Kuo Ch.4,7 + Gallager Ch.6,8 · LMS 噪声对消学习曲线 · 抽取/内插混叠频谱 · 希尔伯特解析信号与 I/Q 星座</div>
+    </div>
+    <span class="badge">信号与 DSP · Livebook #3</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tLms" onclick="switchTab('lms')">1. LMS 自适应噪声对消</button>
+    <button class="tab" id="tMr" onclick="switchTab('mr')">2. 多速率抽取/内插与混叠谱</button>
+    <button class="tab" id="tIq" onclick="switchTab('iq')">3. 希尔伯特解析信号与 I/Q 星座</button>
+  </div>
+
+  <!-- Panel 1: LMS Adaptive Noise Cancellation -->
+  <div class="panel active" id="pLms">
+    <div class="card">
+      <div class="ctrl"><label>步长因子 μ <b id="vMu">0.030</b></label><input id="sMu" type="range" min="0.002" max="0.220" step="0.002" value="0.030"></div>
+      <div class="ctrl"><label>滤波器阶数 L <b id="vL">8</b></label><input id="sL" type="range" min="4" max="24" step="2" value="8"></div>
+      <div class="ctrl"><label>输入干扰信噪比 (dB) <b id="vSnrIn">-6</b></label><input id="sSnrIn" type="range" min="-18" max="6" step="2" value="-6"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bLmsAlgo" onclick="setAlgo('lms')">标准 LMS</button>
+        <button class="btn" id="bNlmsAlgo" onclick="setAlgo('nlms')">归一化 NLMS</button>
+        <button class="btn" onclick="drawLms(true)">重新采样噪声</button>
+      </div>
+      <div class="note">
+        <b>收敛判据：</b>标准 LMS 要求 0 &lt; μ &lt; 2 / (L · P<sub>x</sub>)。步长过小收敛慢；接近上界时失调（Excess MSE）增大；超过上界直接发散！NLMS 按瞬时能量 ||x(n)||² 归一化，显著拓宽稳定区。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">理论稳定上界 μ<sub>max</sub></div><div class="kpi-v" id="kMuMax">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">稳态误差 MSE (dB)</div><div class="kpi-v" id="kMse">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">收敛状态</div><div class="kpi-v" id="kState">—</div></div>
+      </div>
+      <canvas id="cvLms" width="700" height="310"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>学习曲线 E[e²(n)] (dB)</span>
+        <span><i class="dot" style="background:#34d399"></i>理论最小均方误差 J<sub>min</sub></span>
+        <span><i class="dot" style="background:#f87171"></i>期望信号与残差对比</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 2: Multirate Decimation / Interpolation -->
+  <div class="panel" id="pMr">
+    <div class="card">
+      <div class="ctrl"><label>信号带宽 f<sub>B</sub> / (f<sub>s</sub>/2) <b id="vBw">0.35</b></label><input id="sBw" type="range" min="0.10" max="0.80" step="0.05" value="0.35"></div>
+      <div class="ctrl"><label>抽取因子 M (↓M) <b id="vM">2</b></label><input id="sM" type="range" min="1" max="5" step="1" value="2"></div>
+      <div class="ctrl"><label>内插因子 L (↑L) <b id="vInterp">2</b></label><input id="sInterp" type="range" min="1" max="4" step="1" value="2"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bMrDec" onclick="setMrMode('dec')">抽取频谱 (↓M)</button>
+        <button class="btn" id="bMrInt" onclick="setMrMode('int')">内插镜像 (↑L)</button>
+        <button class="btn active" id="bAaf" onclick="toggleAaf()">抗混叠/抗镜像滤波: 开</button>
+      </div>
+      <div class="note">
+        <b>多速率机理：</b>M 倍抽取将频谱展宽 M 倍并叠加 M−1 个平移副本，若 f<sub>B</sub> &gt; f<sub>s</sub>/(2M) 且未加 π/M 抗混叠滤波，必然发生频谱混叠。L 倍零值内插将频谱压缩 L 倍并在 2πk/L 处产生 L−1 个镜像，需 π/L 低通滤波消除。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">奈奎斯特临界带宽</div><div class="kpi-v" id="kCrit">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">有效采样率变化</div><div class="kpi-v" id="kRate">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">混叠 / 镜像状态</div><div class="kpi-v" id="kAlias">—</div></div>
+      </div>
+      <canvas id="cvMr" width="700" height="310"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>原始基带谱 |X(e^jω)|</span>
+        <span><i class="dot" style="background:#fbbf24"></i>抽取展宽/内插镜像分量</span>
+        <span><i class="dot" style="background:#34d399"></i>滤波器通带 π/M 或 π/L</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 3: Hilbert Analytic Signal & I/Q Constellation -->
+  <div class="panel" id="pIq">
+    <div class="card">
+      <div class="ctrl"><label>调制阶数</label><b id="vMod">QPSK</b></div>
+      <div class="btn-row">
+        <button class="btn active" id="bQpsk" onclick="setMod('qpsk')">QPSK (4-QAM)</button>
+        <button class="btn" id="b16qam" onclick="setMod('16qam')">16-QAM</button>
+      </div>
+      <div class="ctrl"><label>载波残余相偏 Δθ (°) <b id="vPhi">12°</b></label><input id="sPhi" type="range" min="-45" max="45" step="1" value="12"></div>
+      <div class="ctrl"><label>AWGN 信噪比 E<sub>s</sub>/N<sub>0</sub> (dB) <b id="vEsn0">16</b></label><input id="sEsn0" type="range" min="4" max="28" step="1" value="16"></div>
+      <div class="ctrl"><label>定时采样偏差 Δτ/T <b id="vTau">0.08</b></label><input id="sTau" type="range" min="0.00" max="0.30" step="0.02" value="0.08"></div>
+      <div class="note">
+        <b>正交 I/Q 与同步：</b>希尔伯特变换构造解析信号 x<sub>a</sub>(t)=x(t)+j x̂(t) 消除负频率，下变频得到复包络 I(t)+jQ(t)。残余相偏 Δθ 引起星座整体旋转（需 Costas 环消除）；定时偏差 Δτ 引起符号间串扰 (ISI) 弥散（需 Gardner/Early-Late 定时环锁定）。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">星座旋转角 Δθ</div><div class="kpi-v" id="kPhi">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">估计 EVM (%)</div><div class="kpi-v" id="kEvm">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">Costas 鉴相极性</div><div class="kpi-v" id="kCostas">—</div></div>
+      </div>
+      <canvas id="cvIq" width="700" height="310"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#34d399"></i>理想星座点</span>
+        <span><i class="dot" style="background:#38bdf8"></i>接收 I/Q 抽样点</span>
+        <span><i class="dot" style="background:#f472b6"></i>解析信号包络 / 正交波形</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let activeTab = 'lms';
+let algo = 'lms', mrMode = 'dec', aafOn = true, modType = 'qpsk';
+let lmsSeed = 42;
+
+function randNorm(state){
+  let u = 0, v = 0;
+  state.s = (state.s * 1664525 + 1013904223) >>> 0; u = (state.s + 1) / 4294967297;
+  state.s = (state.s * 1664525 + 1013904223) >>> 0; v = (state.s + 1) / 4294967297;
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function switchTab(t){
+  activeTab = t;
+  ['lms','mr','iq'].forEach(k=>{
+    document.getElementById('t'+k.charAt(0).toUpperCase()+k.slice(1)).classList.toggle('active', k===t);
+    document.getElementById('p'+k.charAt(0).toUpperCase()+k.slice(1)).classList.toggle('active', k===t);
+  });
+  if(t==='lms') drawLms();
+  else if(t==='mr') drawMr();
+  else drawIq();
+}
+
+// --- 1. LMS Adaptive Noise Cancellation ---
+function setAlgo(a){
+  algo = a;
+  bLmsAlgo.classList.toggle('active', a==='lms');
+  bNlmsAlgo.classList.toggle('active', a==='nlms');
+  drawLms();
+}
+
+function drawLms(reseed){
+  if(reseed) lmsSeed = (lmsSeed * 7 + 13) % 99991;
+  const mu = +sMu.value, L = +sL.value, snrIn = +sSnrIn.value;
+  vMu.textContent = mu.toFixed(3); vL.textContent = L; vSnrIn.textContent = snrIn + ' dB';
+  const N = 400, trials = 16;
+  const Px = 1.0;
+  const muMax = algo === 'lms' ? (2.0 / (L * Px)) : 2.0;
+  kMuMax.textContent = muMax.toFixed(3);
+  const hTrue = [0.65, -0.42, 0.28, -0.18, 0.11, -0.06, 0.03, -0.02];
+  const sigAmp = Math.pow(10, snrIn / 20);
+  const mseCurve = new Float64Array(N);
+  let diverged = false;
+
+  for(let tr=0; tr<trials; tr++){
+    const st = {s: (lmsSeed + tr*977) >>> 0};
+    const w = new Float64Array(L);
+    const xBuf = new Float64Array(L);
+    for(let n=0; n<N; n++){
+      const xn = randNorm(st);
+      for(let k=L-1; k>0; k--) xBuf[k] = xBuf[k-1];
+      xBuf[0] = xn;
+      let nPath = 0;
+      for(let k=0; k<Math.min(L, hTrue.length); k++) nPath += hTrue[k] * xBuf[k];
+      const sClean = sigAmp * Math.sin(2*Math.PI*0.045*n);
+      const d = sClean + nPath;
+      let y = 0, norm2 = 1e-4;
+      for(let k=0; k<L; k++){ y += w[k]*xBuf[k]; norm2 += xBuf[k]*xBuf[k]; }
+      const e = d - y;
+      const errResid = e - sClean;
+      const step = algo === 'lms' ? mu : (mu / norm2);
+      for(let k=0; k<L; k++) w[k] += step * e * xBuf[k];
+      const val = errResid * errResid;
+      if(!isFinite(val) || val > 1e6){ diverged = true; mseCurve[n] += 1e6; }
+      else mseCurve[n] += val;
+    }
+  }
+  for(let n=0; n<N; n++) mseCurve[n] /= trials;
+  let steady = 0;
+  for(let n=N-60; n<N; n++) steady += mseCurve[n];
+  steady /= 60;
+  const steadyDb = 10 * Math.log10(Math.max(1e-6, steady));
+  kMse.textContent = diverged ? '+∞ (发散)' : steadyDb.toFixed(1) + ' dB';
+  kState.textContent = diverged ? '发散 (μ 超界)' : (mu > 0.75*muMax ? '临界振荡' : '稳定收敛');
+  kState.style.color = diverged ? '#f87171' : (mu > 0.75*muMax ? '#fbbf24' : '#34d399');
+
+  const cv = cvLms, ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  // Grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for(let db=-40; db<=10; db+=10){
+    const py = 28 + ((10 - db)/55)*(H-52);
+    ctx.beginPath(); ctx.moveTo(46,py); ctx.lineTo(W-16,py); ctx.stroke();
+    ctx.fillStyle = '#64748b'; ctx.font = '11px monospace'; ctx.fillText(db+' dB', 6, py+4);
+  }
+  // Jmin reference
+  const jminDb = Math.max(-42, 10*Math.log10(0.5*sigAmp*sigAmp + 1e-4) - 18);
+  const pyJ = 28 + ((10 - jminDb)/55)*(H-52);
+  ctx.strokeStyle = '#34d399'; ctx.setLineDash([5,4]); ctx.beginPath();
+  ctx.moveTo(46, pyJ); ctx.lineTo(W-16, pyJ); ctx.stroke(); ctx.setLineDash([]);
+
+  // Learning curve
+  ctx.strokeStyle = diverged ? '#f87171' : '#38bdf8'; ctx.lineWidth = 2.2; ctx.beginPath();
+  for(let n=0; n<N; n++){
+    const db = Math.max(-45, Math.min(12, 10*Math.log10(mseCurve[n] + 1e-6)));
+    const px = 46 + (n/(N-1))*(W-62);
+    const py = 28 + ((10 - db)/55)*(H-52);
+    if(n===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('迭代次数 n (0 ~ 400) · 16 次系综平均残余干扰功率 (dB)', 48, 18);
+}
+
+// --- 2. Multirate Decimation / Interpolation ---
+function setMrMode(m){
+  mrMode = m;
+  bMrDec.classList.toggle('active', m==='dec');
+  bMrInt.classList.toggle('active', m==='int');
+  drawMr();
+}
+function toggleAaf(){
+  aafOn = !aafOn;
+  bAaf.classList.toggle('active', aafOn);
+  bAaf.textContent = '抗混叠/抗镜像滤波: ' + (aafOn ? '开' : '关');
+  drawMr();
+}
+function triSpec(w, bw){
+  const a = Math.abs(w);
+  return a < bw ? (1 - a/bw) : 0;
+}
+function drawMr(){
+  const bw = +sBw.value, M = +sM.value, L = +sInterp.value;
+  vBw.textContent = bw.toFixed(2); vM.textContent = M; vInterp.textContent = L;
+  const cv = cvMr, ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+
+  const midX = W/2, baseY = H - 36, ampH = H - 80;
+  // Axes
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(24, baseY); ctx.lineTo(W-24, baseY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(midX, 24); ctx.lineTo(midX, baseY); ctx.stroke();
+
+  if(mrMode === 'dec'){
+    const crit = (1/M);
+    const aliased = (bw > crit) && !aafOn;
+    kCrit.textContent = 'π / ' + M + ' (' + crit.toFixed(2) + 'π)';
+    kRate.textContent = 'f_s / ' + M;
+    kAlias.textContent = aliased ? '发生频谱混叠!' : (bw > crit ? '已截断保护(无混叠)' : '无混叠安全');
+    kAlias.style.color = aliased ? '#f87171' : '#34d399';
+
+    // Draw filter passband [-pi/M, pi/M] in input domain mapped to output
+    const cutPx = (1.0) * (W/2 - 34);
+    if(aafOn){
+      ctx.fillStyle = 'rgba(52,211,153,0.10)';
+      ctx.fillRect(midX - cutPx, 32, 2*cutPx, baseY-32);
+    }
+    // Draw decimated copies k = 0..M-1
+    const effBw = aafOn ? Math.min(bw, crit) : bw;
+    // Original baseband (faint blue)
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+    for(let px=34; px<=W-34; px++){
+      const wNorm = (px - midX)/(W/2 - 34); // -1..1 represents -pi..pi
+      const val = triSpec(wNorm, bw);
+      const py = baseY - val * ampH * 0.72;
+      if(px===34) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.stroke();
+
+    // Decimated spectrum Y(e^jw) = (1/M) sum X(e^j(w-2pik)/M)
+    ctx.strokeStyle = aliased ? '#f87171' : '#fbbf24'; ctx.lineWidth = 2.4; ctx.beginPath();
+    for(let px=34; px<=W-34; px++){
+      const wOut = (px - midX)/(W/2 - 34); // -1..1
+      let sum = 0;
+      for(let k=-M; k<=M; k++){
+        const wIn = (wOut - 2*k) / M;
+        sum += triSpec(wIn, effBw);
+      }
+      const py = baseY - Math.min(1.25, sum) * ampH * 0.85;
+      if(px===34) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+    ctx.fillText('归一化频率 ω (-π ~ +π) · 蓝: 原始谱 X(e^jω) · 黄/红: M倍抽取后谱 Y(e^jω)', 32, 18);
+  } else {
+    kCrit.textContent = 'π / ' + L + ' (' + (1/L).toFixed(2) + 'π)';
+    kRate.textContent = L + ' · f_s';
+    kAlias.textContent = aafOn ? '镜像已滤除' : ('存在 ' + (L-1) + ' 个高频镜像');
+    kAlias.style.color = aafOn ? '#34d399' : '#fbbf24';
+
+    const cutPx = (1/L) * (W/2 - 34);
+    if(aafOn){
+      ctx.fillStyle = 'rgba(52,211,153,0.14)';
+      ctx.fillRect(midX - cutPx, 32, 2*cutPx, baseY-32);
+      ctx.strokeStyle = '#34d399'; ctx.setLineDash([4,4]);
+      ctx.strokeRect(midX - cutPx, 32, 2*cutPx, baseY-32); ctx.setLineDash([]);
+    }
+    // Interpolated spectrum X(e^j w L)
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.2; ctx.beginPath();
+    for(let px=34; px<=W-34; px++){
+      const wOut = (px - midX)/(W/2 - 34); // -1..1
+      let wFold = ((wOut * L + 1) % 2 + 2) % 2 - 1;
+      let val = triSpec(wFold, bw);
+      if(aafOn && Math.abs(wOut) > (1/L)) val *= 0.04;
+      const py = baseY - val * ampH * 0.85;
+      if(px===34) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+    ctx.fillText('归一化频率 ω (-π ~ +π) · L倍插零压缩频谱与镜像抑制低通通带 [-π/L, +π/L]', 32, 18);
+  }
+  ctx.fillStyle = '#64748b'; ctx.font = '11px monospace';
+  ctx.fillText('-π', 30, baseY+16); ctx.fillText('0', midX-3, baseY+16); ctx.fillText('+π', W-44, baseY+16);
+}
+
+// --- 3. Hilbert Analytic Signal & I/Q Constellation ---
+function setMod(m){
+  modType = m;
+  vMod.textContent = m==='qpsk' ? 'QPSK' : '16-QAM';
+  bQpsk.classList.toggle('active', m==='qpsk');
+  b16qam.classList.toggle('active', m==='16qam');
+  drawIq();
+}
+function drawIq(){
+  const phiDeg = +sPhi.value, esn0 = +sEsn0.value, tau = +sTau.value;
+  vPhi.textContent = phiDeg + '°'; vEsn0.textContent = esn0 + ' dB'; vTau.textContent = tau.toFixed(2);
+  const phi = phiDeg * Math.PI / 180;
+  const pts = [];
+  if(modType === 'qpsk'){
+    const s = 1/Math.SQRT2;
+    [[-s,-s],[-s,s],[s,-s],[s,s]].forEach(p=>pts.push(p));
+  } else {
+    const sc = 1/Math.sqrt(10);
+    [-3,-1,1,3].forEach(i=>[-3,-1,1,3].forEach(q=>pts.push([i*sc, q*sc])));
+  }
+  const sigma = Math.sqrt(0.5 * Math.pow(10, -esn0/10));
+  const st = {s: 20261215};
+  const cv = cvIq, ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+
+  // Left half: I/Q Constellation
+  const cx = 175, cy = H/2 + 8, scale = 100;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(35, cy); ctx.lineTo(315, cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, 30); ctx.lineTo(cx, H-20); ctx.stroke();
+
+  let err2 = 0, sig2 = 0, costasSum = 0;
+  const Nsym = 220;
+  ctx.fillStyle = 'rgba(56,189,248,0.68)';
+  for(let k=0; k<Nsym; k++){
+    const ref = pts[k % pts.length];
+    const isi = tau * (randNorm(st) * 0.75);
+    const iRot = ref[0]*Math.cos(phi) - ref[1]*Math.sin(phi) + randNorm(st)*sigma + isi;
+    const qRot = ref[0]*Math.sin(phi) + ref[1]*Math.cos(phi) + randNorm(st)*sigma + isi;
+    err2 += (iRot - ref[0])**2 + (qRot - ref[1])**2;
+    sig2 += ref[0]**2 + ref[1]**2;
+    // QPSK/QAM decision-directed phase error Im(r * conj(s_hat))
+    const sI = ref[0], sQ = ref[1];
+    costasSum += (qRot * sI - iRot * sQ);
+    ctx.beginPath(); ctx.arc(cx + iRot*scale, cy - qRot*scale, 2.5, 0, Math.PI*2); ctx.fill();
+  }
+  // Ideal points
+  ctx.fillStyle = '#34d399';
+  pts.forEach(p=>{
+    ctx.beginPath(); ctx.arc(cx + p[0]*scale, cy - p[1]*scale, 4.2, 0, Math.PI*2); ctx.fill();
+  });
+
+  const evm = Math.sqrt(err2 / sig2) * 100;
+  const cAvg = costasSum / Nsym;
+  kPhi.textContent = phiDeg + '°';
+  kEvm.textContent = evm.toFixed(1) + ' %';
+  kCostas.textContent = Math.abs(cAvg) < 0.03 ? '已锁定 (≈0)' : (cAvg > 0 ? '正偏 (+' + cAvg.toFixed(2) + ', 需逆转)' : '负偏 (' + cAvg.toFixed(2) + ', 需顺转)');
+
+  // Right half: Hilbert Analytic Signal I(t) & Q(t)=Hilbert{I(t)}
+  const rx0 = 360, rw = W - rx0 - 20, ry = H/2 + 8;
+  ctx.strokeStyle = '#334155'; ctx.beginPath(); ctx.moveTo(rx0, ry); ctx.lineTo(rx0+rw, ry); ctx.stroke();
+  // Real signal x(t) = env * cos(wt + phi)
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.8; ctx.beginPath();
+  for(let i=0; i<=rw; i++){
+    const t = i / rw;
+    const env = Math.exp(-14*(t-0.5)*(t-0.5));
+    const y = env * Math.cos(2*Math.PI*6*t + phi);
+    const py = ry - y * 92;
+    if(i===0) ctx.moveTo(rx0+i, py); else ctx.lineTo(rx0+i, py);
+  }
+  ctx.stroke();
+  // Hilbert x_hat(t) = env * sin(wt + phi)
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6; ctx.beginPath();
+  for(let i=0; i<=rw; i++){
+    const t = i / rw;
+    const env = Math.exp(-14*(t-0.5)*(t-0.5));
+    const y = env * Math.sin(2*Math.PI*6*t + phi);
+    const py = ry - y * 92;
+    if(i===0) ctx.moveTo(rx0+i, py); else ctx.lineTo(rx0+i, py);
+  }
+  ctx.stroke();
+  // Analytic envelope |x_a(t)| = sqrt(x^2 + x_hat^2)
+  ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 2.2; ctx.beginPath();
+  for(let i=0; i<=rw; i++){
+    const t = i / rw;
+    const env = Math.exp(-14*(t-0.5)*(t-0.5));
+    const py = ry - env * 92;
+    if(i===0) ctx.moveTo(rx0+i, py); else ctx.lineTo(rx0+i, py);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px monospace';
+  ctx.fillText('I/Q 星座平面 (相偏 Δθ + AWGN + ISI)', 36, 18);
+  ctx.fillText('希尔伯特解析信号: 蓝 x(t) · 黄 x̂(t) · 粉 |x_a(t)|', rx0, 18);
+}
+
+[sMu, sL, sSnrIn].forEach(el=>el.addEventListener('input', ()=>drawLms(false)));
+[sBw, sM, sInterp].forEach(el=>el.addEventListener('input', drawMr));
+[sPhi, sEsn0, sTau].forEach(el=>el.addEventListener('input', drawIq));
+
+drawLms(false);
+</script>
+</body>
+</html>

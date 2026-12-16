@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CAN-FD 仲裁、DVFS 低功耗与 PCIe PAM4 眼图实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --panel: #0b1220;
+    --line: #334155;
+    --txt: #e2e8f0;
+    --muted: #94a3b8;
+    --acc: #14b8a6;
+    --acc2: #38bdf8;
+    --warn: #f59e0b;
+    --bad: #f43f5e;
+    --good: #34d399;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--txt);
+    padding: 18px;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  .hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .hdr h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(20, 184, 166, 0.16);
+    color: var(--acc);
+    border: 1px solid var(--acc);
+    font-weight: 600;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { border-color: var(--acc); color: #f8fafc; }
+  .tab.active { background: var(--acc); color: #042f2e; border-color: var(--acc); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; }
+  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .section-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 0 0 10px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ctrl { margin-bottom: 11px; }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    margin-bottom: 4px;
+  }
+  .ctrl label b { color: #f8fafc; font-family: ui-monospace, monospace; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--acc); cursor: pointer; }
+  .ctrl input[type="text"], .ctrl select {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: #f8fafc;
+    font-size: 12.5px;
+    font-family: ui-monospace, monospace;
+  }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid var(--line);
+    margin-bottom: 8px;
+    font-size: 12.5px;
+  }
+  .toggle-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--acc); cursor: pointer; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px 0; }
+  .btn {
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: rgba(15, 23, 42, 0.75);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .btn:hover { border-color: var(--acc2); color: #f8fafc; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px;
+  }
+  .kpi .k { font-size: 11px; color: var(--muted); }
+  .kpi .v { font-size: 15px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; color: #f8fafc; }
+  .kpi .v.good { color: var(--good); }
+  .kpi .v.warn { color: var(--warn); }
+  .kpi .v.bad { color: var(--bad); }
+  .kpi .v.acc2 { color: var(--acc2); }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .note {
+    margin-top: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: rgba(20, 184, 166, 0.08);
+    border-left: 3px solid var(--acc);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #cbd5e1;
+  }
+  .note b { color: #f8fafc; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>CAN-FD 仲裁、DVFS 低功耗与 PCIe PAM4 眼图实验室</h1>
+      <div class="sub">K-System · 学科 2 工业级综合实战（节点 220–226）· 零外部依赖原生 HTML5 Canvas</div>
+    </div>
+    <span class="badge">Wave 6 · Industrial Capstone</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="can">1. CAN / CAN-FD 逐位仲裁与位定时</button>
+    <button class="tab" data-tab="dvfs">2. 低功耗 DVFS 立方律与电源域续航</button>
+    <button class="tab" data-tab="pcie">3. PCIe Gen4/5/6 NRZ vs PAM4 眼图</button>
+  </div>
+
+  <!-- ==================== TAB 1: CAN / CAN-FD ==================== -->
+  <div id="tab-can" class="panel active">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">CAN / CAN-FD 节点与总线参数</div>
+        <div class="btn-row">
+          <button class="btn" onclick="presetCAN('auto')">车载 500k/2M</button>
+          <button class="btn" onclick="presetCAN('fast')">高速 1M/5M</button>
+          <button class="btn" onclick="presetCAN('long')">长线 125k 失败样例</button>
+        </div>
+        <div class="row3">
+          <div class="ctrl">
+            <label>节点 A ID (Hex)</label>
+            <input type="text" id="canIdA" value="124" maxlength="3" />
+          </div>
+          <div class="ctrl">
+            <label>节点 B ID (Hex)</label>
+            <input type="text" id="canIdB" value="122" maxlength="3" />
+          </div>
+          <div class="ctrl">
+            <label>节点 C ID (Hex)</label>
+            <input type="text" id="canIdC" value="12A" maxlength="3" />
+          </div>
+        </div>
+        <div class="ctrl">
+          <label>仲裁段波特率 <b id="lblArbRate">500 kbps</b></label>
+          <select id="canArbRate">
+            <option value="125">125 kbps</option>
+            <option value="250">250 kbps</option>
+            <option value="500" selected>500 kbps</option>
+            <option value="1000">1000 kbps (1 Mbps)</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <label>CAN-FD 数据段速率 (BRS) <b id="lblDataRate">2.0 Mbps</b></label>
+          <input type="range" id="canDataRate" min="1" max="8" step="0.5" value="2" />
+        </div>
+        <div class="ctrl">
+          <label>总线干线长度 L <b id="lblBusLen">30 m</b></label>
+          <input type="range" id="canBusLen" min="5" max="200" step="5" value="30" />
+        </div>
+        <div class="ctrl">
+          <label>PropSeg (传播段 TQ) <b id="lblProp">6 TQ</b></label>
+          <input type="range" id="canProp" min="1" max="12" step="1" value="6" />
+        </div>
+        <div class="ctrl">
+          <label>PhaseSeg1 (相位缓冲1) <b id="lblPs1">7 TQ</b></label>
+          <input type="range" id="canPs1" min="1" max="10" step="1" value="7" />
+        </div>
+        <div class="ctrl">
+          <label>PhaseSeg2 (相位缓冲2) <b id="lblPs2">2 TQ</b></label>
+          <input type="range" id="canPs2" min="1" max="8" step="1" value="2" />
+        </div>
+        <div class="toggle-row">
+          <span>启用 CAN-FD 速率切换 (BRS = 1)</span>
+          <input type="checkbox" id="canBrs" checked />
+        </div>
+        <div class="note">
+          <b>线与仲裁机制</b>：显性位（0）压倒隐性位（1）。发送 1 却在总线回读到 0 的节点立即无损退出发送，ID 最小节点零碰撞获胜。位定时须满足 <b>PropSeg ≥ 2·t<sub>prop</sub> + 2·t<sub>txrx</sub></b>（设电缆 5 ns/m，双端收发器环路延迟 220 ns）。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="kpis">
+          <div class="kpi"><div class="k">仲裁胜出节点</div><div class="v good" id="kpiCanWin">Node B (0x122)</div></div>
+          <div class="kpi"><div class="k">采样点位置</div><div class="v acc2" id="kpiCanSp">87.5%</div></div>
+          <div class="kpi"><div class="k">环路延迟裕量</div><div class="v good" id="kpiCanBudget">PASS (+230 ns)</div></div>
+        </div>
+        <canvas id="cvCan" width="780" height="450"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 2: DVFS & LOW POWER ==================== -->
+  <div id="tab-dvfs" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">DVFS 与多电源域电池续航配置</div>
+        <div class="btn-row">
+          <button class="btn" onclick="presetDVFS('iot')">IoT 纽扣电池 (CR2032)</button>
+          <button class="btn" onclick="presetDVFS('dvfs')">DVFS 降压省电</button>
+          <button class="btn" onclick="presetDVFS('hot')">高温漏电 Race-to-Sleep</button>
+        </div>
+        <div class="ctrl">
+          <label>内核电压 V<sub>DD</sub> (基准 1.20 V) <b id="lblVdd">0.90 V</b></label>
+          <input type="range" id="dvfsVdd" min="0.65" max="1.35" step="0.05" value="0.90" />
+        </div>
+        <div class="ctrl">
+          <label>工作主频 f (基准 200 MHz) <b id="lblFreq">100 MHz</b></label>
+          <input type="range" id="dvfsFreq" min="10" max="400" step="10" value="100" />
+        </div>
+        <div class="ctrl">
+          <label>有效翻转电容 α·C<sub>eff</sub> <b id="lblCeff">0.40 nF</b></label>
+          <input type="range" id="dvfsCeff" min="0.05" max="1.50" step="0.05" value="0.40" />
+        </div>
+        <div class="ctrl">
+          <label>芯片结温 T<sub>j</sub> (影响指数漏电) <b id="lblTemp">45 °C</b></label>
+          <input type="range" id="dvfsTemp" min="25" max="105" step="5" value="45" />
+        </div>
+        <div class="ctrl">
+          <label>25°C 静态漏电流 I<sub>leak,25</sub> <b id="lblLeak">15 μA</b></label>
+          <input type="range" id="dvfsLeak" min="1" max="200" step="1" value="15" />
+        </div>
+        <div class="ctrl">
+          <label>运行占空比 Duty<sub>act</sub> <b id="lblDuty">2.0 %</b></label>
+          <input type="range" id="dvfsDuty" min="0.1" max="30" step="0.1" value="2.0" />
+        </div>
+        <div class="ctrl">
+          <label>休眠模式选择</label>
+          <select id="dvfsMode">
+            <option value="sleep">Sleep（仅关 CPU 时钟 · 1.5 mA）</option>
+            <option value="stop" selected>Stop（关 PLL 保留 SRAM · 6 μA）</option>
+            <option value="standby">Standby（仅留 RTC · 0.6 μA）</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <label>电池容量 (85% 有效系数) <b id="lblBat">220 mAh</b></label>
+          <select id="dvfsBat">
+            <option value="220" selected>220 mAh (CR2032 纽扣)</option>
+            <option value="1200">1200 mAh (锂电小包)</option>
+            <option value="2600">2600 mAh (18650 锂电)</option>
+          </select>
+        </div>
+        <div class="note">
+          <b>DVFS 立方律</b>：P<sub>dyn</sub> = α·C·V<sub>DD</sub>²·f，且受限于最大频率 f<sub>max</sub> ∝ (V<sub>DD</sub> − V<sub>th</sub>)。同步降压降频使功率按 V<sub>DD</sub>³ 下降；但在高温高漏电工况下，拖慢运行时间会放大静态漏电能耗。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="kpis">
+          <div class="kpi"><div class="k">运行态总功耗</div><div class="v acc2" id="kpiPact">32.5 mW</div></div>
+          <div class="kpi"><div class="k">相对基准任务能耗</div><div class="v good" id="kpiEsave">-43.2%</div></div>
+          <div class="kpi"><div class="k">预估电池续航</div><div class="v good" id="kpiLife">18.4 天</div></div>
+        </div>
+        <canvas id="cvDvfs" width="780" height="450"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 3: PCIe NRZ vs PAM4 ==================== -->
+  <div id="tab-pcie" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">PCIe / SerDes 眼图与均衡参数</div>
+        <div class="btn-row">
+          <button class="btn" onclick="presetPCIe('gen4')">PCIe Gen4 (NRZ 16G)</button>
+          <button class="btn" onclick="presetPCIe('gen5')">PCIe Gen5 (NRZ 32G)</button>
+          <button class="btn" onclick="presetPCIe('gen6')">PCIe Gen6 (PAM4 64G)</button>
+        </div>
+        <div class="ctrl">
+          <label>调制体制</label>
+          <select id="pcieMod">
+            <option value="nrz">NRZ (2 电平 · 1 bit/UI)</option>
+            <option value="pam4" selected>PAM4 (4 电平 · 2 bit/UI · −9.54 dB)</option>
+            <option value="compare">同屏对比：左 NRZ vs 右 PAM4</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <label>通道奈奎斯特插损 IL <b id="lblIl">22 dB</b></label>
+          <input type="range" id="pcieIl" min="4" max="36" step="1" value="22" />
+        </div>
+        <div class="ctrl">
+          <label>RX CTLE + DFE 均衡补偿 <b id="lblEq">16 dB</b></label>
+          <input type="range" id="pcieEq" min="0" max="28" step="1" value="16" />
+        </div>
+        <div class="ctrl">
+          <label>随机噪声 σ<sub>n</sub> (mV<sub>rms</sub>) <b id="lblNoise">14 mV</b></label>
+          <input type="range" id="pcieNoise" min="4" max="45" step="1" value="14" />
+        </div>
+        <div class="ctrl">
+          <label>时钟抖动 RJ σ<sub>j</sub> (UI) <b id="lblJit">0.035 UI</b></label>
+          <input type="range" id="pcieJit" min="0.01" max="0.12" step="0.005" value="0.035" />
+        </div>
+        <div class="toggle-row">
+          <span>叠加接收端眼图模板 (Eye Mask)</span>
+          <input type="checkbox" id="pcieMask" checked />
+        </div>
+        <div class="note">
+          <b>PAM4 物理代价</b>：在相同 800 mVpp 发射摆幅下，NRZ 单眼满幅 800 mV，而 PAM4 将摆幅均分为 3 个垂直小眼（各 266.7 mV），固有 SNR 下降 <b>20·log<sub>10</sub>(1/3) = −9.54 dB</b>，因此 PCIe Gen6 必须启用低延迟前向纠错 (FEC) 将原始 BER 容限放宽至 10<sup>−6</sup>。
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="kpis">
+          <div class="kpi"><div class="k">净残余插损</div><div class="v acc2" id="kpiNetIl">6.0 dB</div></div>
+          <div class="kpi"><div class="k">单眼张开高度</div><div class="v good" id="kpiEyeH">118 mV</div></div>
+          <div class="kpi"><div class="k">预估 Pre-FEC BER</div><div class="v good" id="kpiBer">2.4e-8 (PASS)</div></div>
+        </div>
+        <canvas id="cvPcie" width="780" height="450"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==================== TAB SWITCHING ====================
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'can') drawCAN();
+    if (btn.dataset.tab === 'dvfs') drawDVFS();
+    if (btn.dataset.tab === 'pcie') drawPCIe();
+  });
+});
+
+// ==================== TAB 1: CAN / CAN-FD ====================
+function parseCanId(val, fallback) {
+  const v = parseInt(val.replace(/[^0-9a-fA-F]/g, ''), 16);
+  if (isNaN(v)) return fallback;
+  return v & 0x7FF;
+}
+
+function presetCAN(kind) {
+  if (kind === 'auto') {
+    document.getElementById('canIdA').value = '124';
+    document.getElementById('canIdB').value = '122';
+    document.getElementById('canIdC').value = '12A';
+    document.getElementById('canArbRate').value = '500';
+    document.getElementById('canDataRate').value = '2';
+    document.getElementById('canBusLen').value = '30';
+    document.getElementById('canProp').value = '6';
+    document.getElementById('canPs1').value = '7';
+    document.getElementById('canPs2').value = '2';
+    document.getElementById('canBrs').checked = true;
+  } else if (kind === 'fast') {
+    document.getElementById('canIdA').value = '085';
+    document.getElementById('canIdB').value = '083';
+    document.getElementById('canIdC').value = '087';
+    document.getElementById('canArbRate').value = '1000';
+    document.getElementById('canDataRate').value = '5';
+    document.getElementById('canBusLen').value = '15';
+    document.getElementById('canProp').value = '5';
+    document.getElementById('canPs1').value = '3';
+    document.getElementById('canPs2').value = '1';
+    document.getElementById('canBrs').checked = true;
+  } else {
+    document.getElementById('canIdA').value = '204';
+    document.getElementById('canIdB').value = '201';
+    document.getElementById('canIdC').value = '20F';
+    document.getElementById('canArbRate').value = '1000';
+    document.getElementById('canDataRate').value = '2';
+    document.getElementById('canBusLen').value = '120';
+    document.getElementById('canProp').value = '3';
+    document.getElementById('canPs1').value = '4';
+    document.getElementById('canPs2').value = '2';
+    document.getElementById('canBrs').checked = false;
+  }
+  drawCAN();
+}
+
+function drawCAN() {
+  const idA = parseCanId(document.getElementById('canIdA').value, 0x124);
+  const idB = parseCanId(document.getElementById('canIdB').value, 0x122);
+  const idC = parseCanId(document.getElementById('canIdC').value, 0x12A);
+  const arbK = parseInt(document.getElementById('canArbRate').value, 10);
+  const dataM = parseFloat(document.getElementById('canDataRate').value);
+  const busLen = parseFloat(document.getElementById('canBusLen').value);
+  const prop = parseInt(document.getElementById('canProp').value, 10);
+  const ps1 = parseInt(document.getElementById('canPs1').value, 10);
+  const ps2 = parseInt(document.getElementById('canPs2').value, 10);
+  const brs = document.getElementById('canBrs').checked;
+
+  document.getElementById('lblArbRate').textContent = arbK + ' kbps';
+  document.getElementById('lblDataRate').textContent = dataM.toFixed(1) + ' Mbps';
+  document.getElementById('lblBusLen').textContent = busLen + ' m';
+  document.getElementById('lblProp').textContent = prop + ' TQ';
+  document.getElementById('lblPs1').textContent = ps1 + ' TQ';
+  document.getElementById('lblPs2').textContent = ps2 + ' TQ';
+
+  // Bit timing calculations
+  const totalTQ = 1 + prop + ps1 + ps2;
+  const tBitNs = 1e6 / arbK;
+  const tqNs = tBitNs / totalTQ;
+  const propNs = prop * tqNs;
+  const tLoopNs = 2 * busLen * 5 + 220; // 5 ns/m round-trip + 220 ns transceiver loop
+  const marginNs = propNs - tLoopNs;
+  const spPct = ((1 + prop + ps1) / totalTQ) * 100;
+
+  // Simulate 11-bit arbitration
+  const nodes = [
+    { name: 'Node A', id: idA, color: '#38bdf8', active: true, lostBit: -1 },
+    { name: 'Node B', id: idB, color: '#34d399', active: true, lostBit: -1 },
+    { name: 'Node C', id: idC, color: '#a78bfa', active: true, lostBit: -1 }
+  ];
+  const busBits = [];
+  const nodeTx = [[], [], []];
+  for (let b = 10; b >= 0; b--) {
+    let busVal = 1;
+    nodes.forEach((n, idx) => {
+      const bit = (n.id >> b) & 1;
+      nodeTx[idx].push(n.active ? bit : null);
+      if (n.active && bit === 0) busVal = 0;
+    });
+    busBits.push(busVal);
+    nodes.forEach((n, idx) => {
+      const bit = (n.id >> b) & 1;
+      if (n.active && bit === 1 && busVal === 0) {
+        n.active = false;
+        n.lostBit = 10 - b; // index 0..10
+      }
+    });
+  }
+  const winners = nodes.filter(n => n.active);
+  const winStr = winners.length === 1
+    ? `${winners[0].name} (0x${winners[0].id.toString(16).toUpperCase().padStart(3,'0')})`
+    : `并列 (${winners.map(w => w.name).join('/')})`;
+
+  document.getElementById('kpiCanWin').textContent = winStr;
+  document.getElementById('kpiCanSp').textContent = `${spPct.toFixed(1)}% (${totalTQ} TQ)`;
+  const elBud = document.getElementById('kpiCanBudget');
+  elBud.textContent = (marginNs >= 0 ? 'PASS (+' : 'FAIL (') + Math.round(marginNs) + ' ns)';
+  elBud.className = 'v ' + (marginNs >= 0 ? 'good' : 'bad');
+
+  // Canvas draw
+  const cv = document.getElementById('cvCan');
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  // Top section: Arbitration Waveforms (11 ID bits + BRS + 6 fast data bits)
+  const padL = 88, padR = 24, topY = 28;
+  const nIdBits = 11;
+  const brsW = brs ? 180 : 120;
+  const idAreaW = cv.width - padL - padR - brsW;
+  const bitW = idAreaW / nIdBits;
+
+  ctx.font = 'bold 12px ui-monospace, monospace';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('11-bit 标准 ID 逐位线与仲裁 (0=显性 Dominant, 1=隐性 Recessive)', padL, 18);
+
+  // Column grid + bit index headers
+  for (let i = 0; i < nIdBits; i++) {
+    const x = padL + i * bitW;
+    ctx.strokeStyle = 'rgba(51,65,85,0.45)';
+    ctx.beginPath(); ctx.moveTo(x, topY); ctx.lineTo(x, 265); ctx.stroke();
+    ctx.fillStyle = '#64748b';
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.fillText('b' + (10 - i), x + bitW * 0.3, topY + 12);
+  }
+  const brsX = padL + nIdBits * bitW;
+  ctx.fillStyle = brs ? 'rgba(20,184,166,0.12)' : 'rgba(148,163,184,0.06)';
+  ctx.fillRect(brsX, topY, brsW, 237);
+  ctx.strokeStyle = brs ? '#14b8a6' : '#475569';
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.moveTo(brsX, topY); ctx.lineTo(brsX, 265); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = brs ? '#14b8a6' : '#94a3b8';
+  ctx.font = 'bold 11px ui-monospace, monospace';
+  ctx.fillText(brs ? `BRS=1 → ${dataM.toFixed(1)} Mbps 数据段` : '经典 CAN 数据段 (同速率)', brsX + 8, topY + 12);
+
+  // Draw 3 node tracks + 1 wired-AND bus track
+  const rowYs = [62, 114, 166, 224];
+  const rowH = 26;
+
+  nodes.forEach((n, idx) => {
+    const y0 = rowYs[idx];
+    ctx.fillStyle = n.color;
+    ctx.font = 'bold 12px ui-monospace, monospace';
+    ctx.fillText(n.name, 12, y0 + 10);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.fillText('0x' + n.id.toString(16).toUpperCase().padStart(3, '0'), 12, y0 + 24);
+
+    ctx.strokeStyle = n.color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < nIdBits; i++) {
+      const val = nodeTx[idx][i];
+      if (val === null) break;
+      const x1 = padL + i * bitW;
+      const x2 = x1 + bitW;
+      const y = val === 1 ? y0 : y0 + rowH;
+      if (!started) { ctx.moveTo(x1, y); started = true; }
+      else ctx.lineTo(x1, y);
+      ctx.lineTo(x2, y);
+      ctx.fillStyle = val === 0 ? '#f8fafc' : '#94a3b8';
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillText(String(val), x1 + bitW * 0.4, y0 + 16);
+    }
+    ctx.stroke();
+
+    if (n.lostBit >= 0) {
+      const lx = padL + n.lostBit * bitW;
+      ctx.fillStyle = 'rgba(244,63,94,0.22)';
+      ctx.fillRect(lx, y0 - 4, bitW, rowH + 8);
+      ctx.fillStyle = '#f43f5e';
+      ctx.font = 'bold 10.5px sans-serif';
+      ctx.fillText('仲裁退出', lx + bitW + 4, y0 + 17);
+    }
+  });
+
+  // Bus Wired-AND track
+  const by0 = rowYs[3];
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('CAN 总线', 12, by0 + 10);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '10.5px ui-monospace, monospace';
+  ctx.fillText('CANH-CANL', 12, by0 + 24);
+
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let i = 0; i < nIdBits; i++) {
+    const val = busBits[i];
+    const x1 = padL + i * bitW;
+    const x2 = x1 + bitW;
+    const y = val === 1 ? by0 : by0 + rowH;
+    if (i === 0) ctx.moveTo(x1, y); else ctx.lineTo(x1, y);
+    ctx.lineTo(x2, y);
+  }
+  // Draw fast data phase pulses after BRS
+  const dataBits = [0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0];
+  const ratio = brs ? Math.max(1.5, (dataM * 1000) / arbK) : 1;
+  const fBitW = Math.max(8, bitW / ratio);
+  let cx = brsX;
+  for (let k = 0; k < dataBits.length && cx + fBitW <= cv.width - padR; k++) {
+    const y = dataBits[k] === 1 ? by0 : by0 + rowH;
+    ctx.lineTo(cx, y);
+    ctx.lineTo(cx + fBitW, y);
+    cx += fBitW;
+  }
+  ctx.stroke();
+
+  // Bottom section: Single-Bit TQ Sampling Point & Loop Delay Diagram
+  const secY = 296;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 12.5px sans-serif';
+  ctx.fillText(`单比特位定时剖析（1 Bit = ${tBitNs.toFixed(0)} ns = ${totalTQ} TQ，每 TQ = ${tqNs.toFixed(1)} ns）`, padL, secY);
+
+  const barX = padL, barY = secY + 14, barW = cv.width - padL - padR, barH = 42;
+  const segs = [
+    { name: 'Sync (1)', len: 1, col: '#64748b' },
+    { name: `PropSeg (${prop})`, len: prop, col: '#0284c7' },
+    { name: `PS1 (${ps1})`, len: ps1, col: '#14b8a6' },
+    { name: `PS2 (${ps2})`, len: ps2, col: '#8b5cf6' }
+  ];
+  let sx = barX;
+  segs.forEach(s => {
+    const sw = (s.len / totalTQ) * barW;
+    ctx.fillStyle = s.col;
+    ctx.fillRect(sx, barY, sw - 1.5, barH);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px ui-monospace, monospace';
+    if (sw > 46) ctx.fillText(s.name, sx + 6, barY + 25);
+    sx += sw;
+  });
+
+  // Sample point marker
+  const spX = barX + ((1 + prop + ps1) / totalTQ) * barW;
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(spX, barY - 6); ctx.lineTo(spX, barY + barH + 10); ctx.stroke();
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = 'bold 11.5px ui-monospace, monospace';
+  ctx.fillText(`▼ 采样点 ${spPct.toFixed(1)}%`, Math.min(spX - 42, cv.width - 135), barY + barH + 25);
+
+  // Propagation delay bar vs PropSeg
+  const delayBarY = barY + barH + 40;
+  const reqW = Math.min(barW, (tLoopNs / tBitNs) * barW);
+  const availW = (propNs / tBitNs) * barW;
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11.5px ui-monospace, monospace';
+  ctx.fillText(`所需环路延迟 t_loop = ${tLoopNs.toFixed(0)} ns vs PropSeg 可用 = ${propNs.toFixed(0)} ns`, barX, delayBarY);
+  ctx.fillStyle = 'rgba(51,65,85,0.6)';
+  ctx.fillRect(barX, delayBarY + 8, barW, 14);
+  ctx.fillStyle = marginNs >= 0 ? '#34d399' : '#f43f5e';
+  ctx.fillRect(barX, delayBarY + 8, reqW, 14);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(barX + availW, delayBarY + 4); ctx.lineTo(barX + availW, delayBarY + 26); ctx.stroke();
+}
+
+// ==================== TAB 2: DVFS & LOW POWER ====================
+function presetDVFS(kind) {
+  if (kind === 'iot') {
+    document.getElementById('dvfsVdd').value = '0.90';
+    document.getElementById('dvfsFreq').value = '80';
+    document.getElementById('dvfsCeff').value = '0.25';
+    document.getElementById('dvfsTemp').value = '30';
+    document.getElementById('dvfsLeak').value = '6';
+    document.getElementById('dvfsDuty').value = '0.4';
+    document.getElementById('dvfsMode').value = 'stop';
+    document.getElementById('dvfsBat').value = '220';
+  } else if (kind === 'dvfs') {
+    document.getElementById('dvfsVdd').value = '0.80';
+    document.getElementById('dvfsFreq').value = '100';
+    document.getElementById('dvfsCeff').value = '0.50';
+    document.getElementById('dvfsTemp').value = '40';
+    document.getElementById('dvfsLeak').value = '12';
+    document.getElementById('dvfsDuty').value = '10.0';
+    document.getElementById('dvfsMode').value = 'stop';
+    document.getElementById('dvfsBat').value = '1200';
+  } else {
+    document.getElementById('dvfsVdd').value = '1.20';
+    document.getElementById('dvfsFreq').value = '240';
+    document.getElementById('dvfsCeff').value = '0.40';
+    document.getElementById('dvfsTemp').value = '95';
+    document.getElementById('dvfsLeak').value = '120';
+    document.getElementById('dvfsDuty').value = '5.0';
+    document.getElementById('dvfsMode').value = 'standby';
+    document.getElementById('dvfsBat').value = '1200';
+  }
+  drawDVFS();
+}
+
+function drawDVFS() {
+  const vdd = parseFloat(document.getElementById('dvfsVdd').value);
+  const freqM = parseFloat(document.getElementById('dvfsFreq').value);
+  const ceffNf = parseFloat(document.getElementById('dvfsCeff').value);
+  const temp = parseFloat(document.getElementById('dvfsTemp').value);
+  const leak25uA = parseFloat(document.getElementById('dvfsLeak').value);
+  const dutyPct = parseFloat(document.getElementById('dvfsDuty').value);
+  const mode = document.getElementById('dvfsMode').value;
+  const batMah = parseFloat(document.getElementById('dvfsBat').value);
+
+  document.getElementById('lblVdd').textContent = vdd.toFixed(2) + ' V';
+  document.getElementById('lblFreq').textContent = freqM.toFixed(0) + ' MHz';
+  document.getElementById('lblCeff').textContent = ceffNf.toFixed(2) + ' nF';
+  document.getElementById('lblTemp').textContent = temp.toFixed(0) + ' °C';
+  document.getElementById('lblLeak').textContent = leak25uA.toFixed(0) + ' μA';
+  document.getElementById('lblDuty').textContent = dutyPct.toFixed(1) + ' %';
+  document.getElementById('lblBat').textContent = batMah + ' mAh';
+
+  // Physics model: P_dyn = C_eff * V^2 * f; leakage doubles every 12 C
+  const leakMult = Math.pow(2, (temp - 25) / 12);
+  const iLeakActMa = (leak25uA * 1e-3) * leakMult * (vdd / 1.2);
+  const pDynMw = ceffNf * 1e-9 * vdd * vdd * (freqM * 1e6) * 1e3;
+  const pStatMw = vdd * iLeakActMa;
+  const pActMw = pDynMw + pStatMw;
+
+  // Nominal reference: 1.2 V / 200 MHz
+  const pDynRef = ceffNf * 1e-9 * 1.2 * 1.2 * 200e6 * 1e3;
+  const pStatRef = 1.2 * (leak25uA * 1e-3) * leakMult;
+  const pRef = pDynRef + pStatRef;
+  // Energy per fixed cycle task (normalized to 200 MHz time = 1)
+  const eTaskCur = pActMw * (200 / freqM);
+  const eTaskRef = pRef * 1.0;
+  const eDiffPct = ((eTaskCur - eTaskRef) / eTaskRef) * 100;
+
+  // Sleep current
+  const modeBaseUa = mode === 'sleep' ? 1500 : (mode === 'stop' ? 6 : 0.6);
+  const iSleepMa = (modeBaseUa * 1e-3) * (mode === 'sleep' ? 1 : (0.5 + 0.5 * leakMult));
+  const iActBatMa = (pActMw / 3.0) / 0.85; // 3.0V battery via 85% Buck
+  const duty = dutyPct / 100;
+  const iAvgMa = duty * iActBatMa + (1 - duty) * iSleepMa;
+  const lifeHours = (batMah * 0.85) / iAvgMa;
+  const lifeDays = lifeHours / 24;
+
+  // Max safe freq check: f_max(V) = 200 * (V - 0.35)/(1.2 - 0.35)
+  const fMaxSafe = Math.max(10, 200 * (vdd - 0.35) / 0.85);
+  const timingOk = freqM <= fMaxSafe * 1.02;
+
+  document.getElementById('kpiPact').textContent = pActMw.toFixed(1) + ' mW';
+  const elEs = document.getElementById('kpiEsave');
+  elEs.textContent = (eDiffPct >= 0 ? '+' : '') + eDiffPct.toFixed(1) + '%';
+  elEs.className = 'v ' + (eDiffPct <= 0 ? 'good' : 'warn');
+  const elLife = document.getElementById('kpiLife');
+  elLife.textContent = lifeDays >= 365 ? (lifeDays / 365).toFixed(2) + ' 年' : lifeDays.toFixed(1) + ' 天';
+  elLife.className = 'v ' + (lifeDays >= 90 ? 'good' : (lifeDays >= 14 ? 'acc2' : 'warn'));
+
+  // Canvas draw
+  const cv = document.getElementById('cvDvfs');
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  // Left chart: DVFS P_dyn & P_total vs V_DD (along f = f_max(V) cube law)
+  const x0 = 60, y0 = 36, cw = 410, ch = 225;
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, cw, ch);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('DVFS 立方律：P(V) = α·C·V²·f_max(V) + P_leak(T)', x0, 24);
+
+  const vMin = 0.65, vMax = 1.35;
+  const maxP = ceffNf * 1e-9 * vMax * vMax * (200 * (vMax - 0.35) / 0.85) * 1e6 * 1e3 + 1.35 * (leak25uA * 1e-3) * leakMult + 20;
+
+  // Grid lines
+  for (let i = 1; i <= 4; i++) {
+    const gy = y0 + ch * (1 - i / 4);
+    ctx.strokeStyle = 'rgba(51,65,85,0.45)';
+    ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x0 + cw, gy); ctx.stroke();
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10.5px ui-monospace, monospace';
+    ctx.fillText(((maxP * i) / 4).toFixed(0) + 'mW', 8, gy + 4);
+  }
+
+  // Cube law curve
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  for (let i = 0; i <= 70; i++) {
+    const vv = vMin + (vMax - vMin) * (i / 70);
+    const ff = 200 * (vv - 0.35) / 0.85;
+    const pp = ceffNf * 1e-9 * vv * vv * ff * 1e6 * 1e3 + vv * (leak25uA * 1e-3) * leakMult * (vv / 1.2);
+    const px = x0 + ((vv - vMin) / (vMax - vMin)) * cw;
+    const py = y0 + ch * (1 - Math.min(1, pp / maxP));
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Static leakage floor curve
+  ctx.strokeStyle = '#f59e0b';
+  ctx.setLineDash([5, 4]);
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let i = 0; i <= 70; i++) {
+    const vv = vMin + (vMax - vMin) * (i / 70);
+    const ps = vv * (leak25uA * 1e-3) * leakMult * (vv / 1.2);
+    const px = x0 + ((vv - vMin) / (vMax - vMin)) * cw;
+    const py = y0 + ch * (1 - Math.min(1, ps / maxP));
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Current operating point
+  const curX = x0 + ((vdd - vMin) / (vMax - vMin)) * cw;
+  const curY = y0 + ch * (1 - Math.min(1, pActMw / maxP));
+  ctx.fillStyle = timingOk ? '#34d399' : '#f43f5e';
+  ctx.beginPath(); ctx.arc(curX, curY, 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 11px ui-monospace, monospace';
+  ctx.fillText(`当前点 (${vdd.toFixed(2)}V, ${freqM}MHz)`, Math.min(curX + 10, x0 + cw - 150), Math.max(y0 + 18, curY - 8));
+  if (!timingOk) {
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillText(`⚠ 超出 V_DD 安全主频上限 (${fMaxSafe.toFixed(0)} MHz)!`, x0 + 10, y0 + 20);
+  }
+
+  // X-axis labels
+  [0.65, 0.85, 1.05, 1.20, 1.35].forEach(vv => {
+    const px = x0 + ((vv - vMin) / (vMax - vMin)) * cw;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10.5px ui-monospace, monospace';
+    ctx.fillText(vv.toFixed(2) + 'V', px - 14, y0 + ch + 16);
+  });
+
+  // Right panel: Energy Share & Average Current Breakdown
+  const rx = 505, ry = 36, rw = 250, rh = 225;
+  ctx.fillStyle = 'rgba(15,23,42,0.7)';
+  ctx.strokeStyle = '#334155';
+  ctx.fillRect(rx, ry, rw, rh);
+  ctx.strokeRect(rx, ry, rw, rh);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('电池端平均电流构成', rx + 12, ry + 22);
+
+  const actShare = (duty * iActBatMa) / iAvgMa;
+  const slpShare = ((1 - duty) * iSleepMa) / iAvgMa;
+
+  const drawBar = (label, valStr, frac, by, col) => {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '11.5px ui-monospace, monospace';
+    ctx.fillText(`${label}: ${valStr}`, rx + 12, by);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(rx + 12, by + 6, rw - 24, 16);
+    ctx.fillStyle = col;
+    ctx.fillRect(rx + 12, by + 6, (rw - 24) * Math.max(0.02, frac), 16);
+  };
+  drawBar('运行态折算', (duty * iActBatMa * 1000).toFixed(1) + ' μA', actShare, ry + 52, '#38bdf8');
+  drawBar('休眠态折算', ((1 - duty) * iSleepMa * 1000).toFixed(1) + ' μA', slpShare, ry + 102, '#a78bfa');
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11.5px ui-monospace, monospace';
+  ctx.fillText(`动态功耗 P_dyn = ${pDynMw.toFixed(2)} mW`, rx + 12, ry + 158);
+  ctx.fillText(`漏电功耗 P_stat = ${pStatMw.toFixed(2)} mW`, rx + 12, ry + 178);
+  ctx.fillStyle = '#34d399';
+  ctx.font = 'bold 12px ui-monospace, monospace';
+  ctx.fillText(`总平均电流 I_avg = ${(iAvgMa * 1000).toFixed(1)} μA`, rx + 12, ry + 204);
+
+  // Bottom bar: Sleep Mode Comparison
+  const by = 305;
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('三种休眠电源域（Sleep / Stop / Standby）对比与当前能耗占比', x0, by);
+
+  const modes = [
+    { name: 'Sleep (关CPU时钟)', cur: '1.5 mA', wake: '~1 μs', ret: '全保留', active: mode === 'sleep' },
+    { name: 'Stop (关PLL/HSE)', cur: '6 μA', wake: '~15 μs', ret: 'SRAM/寄存器', active: mode === 'stop' },
+    { name: 'Standby (断内核电)', cur: '0.6 μA', wake: '~1.5 ms', ret: '仅RTC/唤醒脚', active: mode === 'standby' }
+  ];
+  modes.forEach((m, idx) => {
+    const bx = x0 + idx * 235;
+    ctx.fillStyle = m.active ? 'rgba(20,184,166,0.16)' : 'rgba(30,41,59,0.6)';
+    ctx.strokeStyle = m.active ? '#14b8a6' : '#334155';
+    ctx.lineWidth = m.active ? 2 : 1;
+    ctx.fillRect(bx, by + 12, 222, 95);
+    ctx.strokeRect(bx, by + 12, 222, 95);
+    ctx.fillStyle = m.active ? '#14b8a6' : '#f8fafc';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(m.name, bx + 10, by + 34);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.fillText(`典型电流: ${m.cur}`, bx + 10, by + 56);
+    ctx.fillText(`唤醒延迟: ${m.wake}`, bx + 10, by + 74);
+    ctx.fillText(`上下文保持: ${m.ret}`, bx + 10, by + 92);
+  });
+}
+
+// ==================== TAB 3: PCIe NRZ vs PAM4 EYE ====================
+function presetPCIe(gen) {
+  if (gen === 'gen4') {
+    document.getElementById('pcieMod').value = 'nrz';
+    document.getElementById('pcieIl').value = '22';
+    document.getElementById('pcieEq').value = '16';
+    document.getElementById('pcieNoise').value = '16';
+    document.getElementById('pcieJit').value = '0.04';
+  } else if (gen === 'gen5') {
+    document.getElementById('pcieMod').value = 'compare';
+    document.getElementById('pcieIl').value = '28';
+    document.getElementById('pcieEq').value = '21';
+    document.getElementById('pcieNoise').value = '15';
+    document.getElementById('pcieJit').value = '0.035';
+  } else {
+    document.getElementById('pcieMod').value = 'pam4';
+    document.getElementById('pcieIl').value = '26';
+    document.getElementById('pcieEq').value = '20';
+    document.getElementById('pcieNoise').value = '12';
+    document.getElementById('pcieJit').value = '0.03';
+  }
+  drawPCIe();
+}
+
+// Deterministic pseudo-random for crisp non-flickering eye traces
+function mulberry32(a) {
+  return function() {
+    let t = a += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function drawEyeSubplot(ctx, x0, y0, w, h, isPam4, netIlDb, noiseMv, jitUi, showMask, title) {
+  ctx.fillStyle = '#070d19';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.fillRect(x0, y0, w, h);
+  ctx.strokeRect(x0, y0, w, h);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(title, x0 + 10, y0 + 20);
+
+  // Axis grid
+  const padT = 32, padB = 26, padL = 42, padR = 14;
+  const gx = x0 + padL, gy = y0 + padT, gw = w - padL - padR, gh = h - padT - padB;
+  ctx.strokeStyle = 'rgba(51,65,85,0.45)';
+  for (let i = 0; i <= 4; i++) {
+    const yy = gy + (gh * i) / 4;
+    ctx.beginPath(); ctx.moveTo(gx, yy); ctx.lineTo(gx + gw, yy); ctx.stroke();
+    const mv = 400 - i * 200;
+    ctx.fillStyle = '#64748b';
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.fillText(mv + 'mV', x0 + 4, yy + 3);
+  }
+  ctx.beginPath(); ctx.moveTo(gx + gw / 2, gy); ctx.lineTo(gx + gw / 2, gy + gh); ctx.stroke();
+
+  // Channel attenuation factor & ISI penalty
+  const atten = Math.pow(10, -Math.max(0, netIlDb) / 26);
+  const isiAmp = Math.min(0.45, Math.max(0, netIlDb) * 0.022);
+  const levels = isPam4 ? [-1, -1/3, 1/3, 1] : [-1, 1];
+  const rand = mulberry32(isPam4 ? 6401 : 3201);
+  const gauss = () => {
+    const u = Math.max(1e-6, rand());
+    const v = rand();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  };
+
+  ctx.strokeStyle = isPam4 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(52, 211, 153, 0.24)';
+  ctx.lineWidth = 1.25;
+  const nTraces = 130;
+  for (let t = 0; t < nTraces; t++) {
+    const s0 = levels[Math.floor(rand() * levels.length)];
+    const s1 = levels[Math.floor(rand() * levels.length)];
+    const s2 = levels[Math.floor(rand() * levels.length)];
+    const jShift = gauss() * jitUi * 0.65;
+    const nOff = (gauss() * noiseMv) / 400;
+    const isi = (s0 - s1) * isiAmp * 0.4;
+
+    ctx.beginPath();
+    const steps = 44;
+    for (let k = 0; k <= steps; k++) {
+      const u = (k / steps) * 2.0; // 2 UI wide: center of main eye at u=1.0
+      // Raised-cosine / tanh transition
+      let val;
+      if (u < 0.5 + jShift) {
+        const p = (u - (0.0 + jShift)) / 0.5;
+        val = s0 + (s1 - s0) * (0.5 + 0.5 * Math.tanh((p - 0.5) * 4.2));
+      } else if (u < 1.5 + jShift) {
+        const p = (u - (0.5 + jShift)) / 1.0;
+        const w1 = 0.5 + 0.5 * Math.tanh((p - 0.05) * 4.0);
+        const w2 = 0.5 + 0.5 * Math.tanh((0.95 - p) * 4.0);
+        val = (s0 * (1 - w1) + s1 * w1) * w2 + s2 * (1 - w2);
+      } else {
+        const p = (u - (1.5 + jShift)) / 0.5;
+        val = s1 + (s2 - s1) * (0.5 + 0.5 * Math.tanh((p - 0.5) * 4.2));
+      }
+      val = val * atten + isi * Math.sin(u * Math.PI) + nOff;
+      const px = gx + (u / 2.0) * gw;
+      const py = gy + gh * (0.5 - val * 0.44);
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // Eye mask overlay
+  if (showMask) {
+    const centers = isPam4 ? [-2/3, 0, 2/3] : [0];
+    const mh = isPam4 ? 0.14 : 0.34;
+    const mw = 0.18;
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 1.4;
+    centers.forEach(cy => {
+      const mx = gx + gw * 0.5;
+      const my = gy + gh * (0.5 - cy * atten * 0.44);
+      const dx = gw * mw * 0.5;
+      const dy = gh * mh * 0.44;
+      ctx.beginPath();
+      ctx.moveTo(mx - dx, my);
+      ctx.lineTo(mx, my - dy);
+      ctx.lineTo(mx + dx, my);
+      ctx.lineTo(mx, my + dy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+  }
+
+  // Compute eye height & Q-factor
+  const idealH = isPam4 ? 266.7 : 800.0;
+  const openH = Math.max(0, idealH * atten * (1 - isiAmp * 0.75) - 3.2 * noiseMv);
+  const qFact = (idealH * atten * (1 - isiAmp * 0.65) * 0.5) / Math.max(1, noiseMv);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11px ui-monospace, monospace';
+  ctx.fillText(`0 UI`, gx, y0 + h - 8);
+  ctx.fillText(`1 UI (采样中心)`, gx + gw * 0.5 - 42, y0 + h - 8);
+  ctx.fillText(`2 UI`, gx + gw - 26, y0 + h - 8);
+  return { openH, qFact };
+}
+
+function erfcApprox(x) {
+  const t = 1 / (1 + 0.5 * Math.abs(x));
+  const tau = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 +
+    t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 +
+    t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? tau : 2 - tau;
+}
+
+function drawPCIe() {
+  const mode = document.getElementById('pcieMod').value;
+  const il = parseFloat(document.getElementById('pcieIl').value);
+  const eq = parseFloat(document.getElementById('pcieEq').value);
+  const noise = parseFloat(document.getElementById('pcieNoise').value);
+  const jit = parseFloat(document.getElementById('pcieJit').value);
+  const showMask = document.getElementById('pcieMask').checked;
+
+  document.getElementById('lblIl').textContent = il.toFixed(0) + ' dB';
+  document.getElementById('lblEq').textContent = eq.toFixed(0) + ' dB';
+  document.getElementById('lblNoise').textContent = noise.toFixed(0) + ' mV';
+  document.getElementById('lblJit').textContent = jit.toFixed(3) + ' UI';
+
+  const netIl = Math.max(0, il - eq);
+  const cv = document.getElementById('cvPcie');
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  let res;
+  if (mode === 'compare') {
+    const r1 = drawEyeSubplot(ctx, 14, 16, 368, 418, false, netIl, noise, jit, showMask, 'NRZ (2 电平 · 1 bit/UI · 基准 0 dB)');
+    const r2 = drawEyeSubplot(ctx, 398, 16, 368, 418, true, netIl, noise, jit, showMask, 'PAM4 (4 电平 · 2 bit/UI · −9.54 dB)');
+    res = r2;
+  } else if (mode === 'nrz') {
+    res = drawEyeSubplot(ctx, 14, 16, 752, 418, false, netIl, noise, jit, showMask, 'PCIe Gen4/5 NRZ 接收端均衡后眼图 (2 电平 · 800 mVpp 发射)');
+  } else {
+    res = drawEyeSubplot(ctx, 14, 16, 752, 418, true, netIl, noise, jit, showMask, 'PCIe Gen6 PAM4 接收端均衡后眼图 (4 电平 3 眼 · −9.54 dB 代价)');
+  }
+
+  const ber = Math.max(1e-15, 0.5 * erfcApprox(res.qFact / Math.SQRT2));
+  const limit = mode === 'nrz' ? 1e-12 : 1e-6;
+  const pass = ber <= limit && res.openH > 20;
+
+  document.getElementById('kpiNetIl').textContent = netIl.toFixed(1) + ' dB';
+  const elH = document.getElementById('kpiEyeH');
+  elH.textContent = res.openH.toFixed(0) + ' mV';
+  elH.className = 'v ' + (res.openH > 70 ? 'good' : (res.openH > 25 ? 'warn' : 'bad'));
+  const elB = document.getElementById('kpiBer');
+  elB.textContent = ber.toExponential(1) + (pass ? ' (PASS)' : ' (FAIL)');
+  elB.className = 'v ' + (pass ? 'good' : 'bad');
+}
+
+// Bind listeners
+['canIdA','canIdB','canIdC','canArbRate','canDataRate','canBusLen','canProp','canPs1','canPs2','canBrs'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawCAN);
+  document.getElementById(id).addEventListener('change', drawCAN);
+});
+['dvfsVdd','dvfsFreq','dvfsCeff','dvfsTemp','dvfsLeak','dvfsDuty','dvfsMode','dvfsBat'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawDVFS);
+  document.getElementById(id).addEventListener('change', drawDVFS);
+});
+['pcieMod','pcieIl','pcieEq','pcieNoise','pcieJit','pcieMask'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawPCIe);
+  document.getElementById(id).addEventListener('change', drawPCIe);
+});
+
+// Initial render
+drawCAN();
+</script>
+</body>
+</html>

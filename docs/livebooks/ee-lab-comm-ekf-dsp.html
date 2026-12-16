@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>匹配滤波、Costas 同步、2D EKF 与 Q15 定点 DSP 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --acc:#38bdf8; --acc2:#34d399; --warn:#fbbf24; --err:#f87171; --purp:#a78bfa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1160px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:335px 1fr; gap:16px; }
+  @media(max-width:860px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:12px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  canvas { width:100%; height:330px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .btn { padding:6px 11px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; }
+  .btn.active, .btn:hover { background:var(--acc2); color:#0f172a; border-color:var(--acc2); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>匹配滤波、Costas 同步、2D EKF 与 Q15 定点 DSP 实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Lyons Ch.5,8,12 + Smith Ch.4,17,28 + Fadali Ch.4,7 + Zhang Ch.5,8 · 升余弦眼图 · Costas 锁相瞬态 · 极坐标 EKF 跟踪 · Q15 量化信噪比</div>
+    </div>
+    <span class="badge">信号与 DSP · Livebook #4 (KP 305–312)</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tEye" onclick="switchTab('eye')">1. 匹配滤波与升余弦眼图</button>
+    <button class="tab" id="tCostas" onclick="switchTab('costas')">2. Costas 环载波锁定瞬态</button>
+    <button class="tab" id="tEkf" onclick="switchTab('ekf')">3. 2D 极坐标非线性 EKF 跟踪</button>
+    <button class="tab" id="tQ15" onclick="switchTab('q15')">4. Q15 定点量化 SNR 与饱和</button>
+  </div>
+
+  <!-- Panel 1: Matched Filter & Raised Cosine Eye Diagram -->
+  <div class="panel active" id="pEye">
+    <div class="card">
+      <div class="ctrl"><label>升余弦滚降系数 α <b id="vAlpha">0.35</b></label><input id="sAlpha" type="range" min="0.00" max="1.00" step="0.05" value="0.35"></div>
+      <div class="ctrl"><label>采样定时偏差 Δt / T<sub>s</sub> <b id="vDt">0.00</b></label><input id="sDt" type="range" min="-0.35" max="0.35" step="0.05" value="0.00"></div>
+      <div class="ctrl"><label>信道 E<sub>b</sub>/N<sub>0</sub> (dB) <b id="vEbN0">14</b></label><input id="sEbN0" type="range" min="2" max="24" step="1" value="14"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bMfOn" onclick="setMfMode(true)">RRC 匹配滤波 (最优)</button>
+        <button class="btn" id="bMfOff" onclick="setMfMode(false)">非匹配矩形滤波</button>
+        <button class="btn" onclick="drawEye(true)">重新生成码元</button>
+      </div>
+      <div class="note">
+        <b>物理直觉：</b>升余弦滚降 α 越大，主瓣旁瓣衰减越快（~1/t³），定时抖动容限越大，眼图水平张开度越宽；代价是占用带宽 B = (1+α)/(2T<sub>s</sub>) 增大。收发两端各放一个根升余弦 (RRC) 滤波器，既满足匹配滤波最大 SNR = 2E<sub>s</sub>/N<sub>0</sub>，又满足奈奎斯特无 ISI 准则。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">输出判决 SNR</div><div class="kpi-v" id="kEyeSnr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">眼图垂直张开度</div><div class="kpi-v" id="kEyeOpen">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">归一化带宽 B·T<sub>s</sub></div><div class="kpi-v" id="kEyeBw">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">峰值 ISI 失真</div><div class="kpi-v" id="kEyeIsi">—</div></div>
+      </div>
+      <canvas id="cvEye" width="720" height="330"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>2T<sub>s</sub> 眼图叠加轨迹</span>
+        <span><i class="dot" style="background:#fbbf24"></i>当前采样时刻 t = Δt</span>
+        <span><i class="dot" style="background:#34d399"></i>判决门限与眼高包络</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 2: Costas Loop Carrier Phase Lock -->
+  <div class="panel" id="pCostas">
+    <div class="card">
+      <div class="ctrl"><label>初始相位误差 θ<sub>0</sub> (°) <b id="vTh0">65</b></label><input id="sTh0" type="range" min="-175" max="175" step="5" value="65"></div>
+      <div class="ctrl"><label>频偏 Δf / f<sub>s</sub> (×10⁻³) <b id="vDf">4.0</b></label><input id="sDf" type="range" min="0.0" max="15.0" step="0.5" value="4.0"></div>
+      <div class="ctrl"><label>环路自然频率 ω<sub>n</sub> <b id="vWn">0.08</b></label><input id="sWn" type="range" min="0.02" max="0.22" step="0.01" value="0.08"></div>
+      <div class="ctrl"><label>阻尼比 ζ <b id="vZeta">0.71</b></label><input id="sZeta" type="range" min="0.25" max="1.60" step="0.05" value="0.71"></div>
+      <div class="ctrl"><label>信道 SNR (dB) <b id="vCsnr">15</b></label><input id="sCsnr" type="range" min="3" max="28" step="1" value="15"></div>
+      <div class="btn-row">
+        <button class="btn" onclick="drawCostas(true)">重采样噪声</button>
+      </div>
+      <div class="note">
+        <b>180° 相位模糊：</b>BPSK Costas 环鉴相误差 e(k) = I(k)·Q(k) ∝ sin(2θ<sub>e</sub>)。当 |θ<sub>0</sub>| &gt; 90° 时，环路会锁定到 ±180° 稳定平衡点（需差分编码或前导码消除反转）。增大 ω<sub>n</sub> 加速捕获，但等效噪声带宽 B<sub>L</sub> 随之增大、稳态抖动升高。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">锁定平衡点</div><div class="kpi-v" id="kCLock">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">95% 收敛步数</div><div class="kpi-v" id="kCTime">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">稳态相位抖动 σ<sub>θ</sub></div><div class="kpi-v" id="kCJit">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">环路噪声带宽 B<sub>L</sub></div><div class="kpi-v" id="kCBl">—</div></div>
+      </div>
+      <canvas id="cvCostas" width="720" height="330"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：载波相位误差 θ<sub>e</sub>[k] (°)</span>
+        <span><i class="dot" style="background:#fbbf24"></i>右图：锁定前 I/Q 星座</span>
+        <span><i class="dot" style="background:#34d399"></i>右图：锁定后 I/Q 星座</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 3: 2D Nonlinear EKF Polar Range-Bearing Tracking -->
+  <div class="panel" id="pEkf">
+    <div class="card">
+      <div class="ctrl"><label>雷达测距噪声 σ<sub>r</sub> (m) <b id="vSr">2.5</b></label><input id="sSr" type="range" min="0.5" max="8.0" step="0.5" value="2.5"></div>
+      <div class="ctrl"><label>雷达方位噪声 σ<sub>θ</sub> (°) <b id="vSth">3.0</b></label><input id="sSth" type="range" min="0.5" max="10.0" step="0.5" value="3.0"></div>
+      <div class="ctrl"><label>过程加速度噪声 q <b id="vQ">0.30</b></label><input id="sQ" type="range" min="0.02" max="2.00" step="0.02" value="0.30"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bEllOn" onclick="toggleEll(true)">显示 2σ 误差椭圆</button>
+        <button class="btn" id="bEllOff" onclick="toggleEll(false)">隐藏椭圆</button>
+        <button class="btn" onclick="drawEkf(true)">新随机轨迹</button>
+      </div>
+      <div class="note">
+        <b>非线性观测雅可比：</b>雷达位于原点 (0,0)，观测模型 z = [√(x²+y²), atan2(y,x)]<sup>T</sup> 为强非线性。EKF 在每步预测状态 x̂<sub>k|k−1</sub> 处计算雅可比 H<sub>k</sub> = ∂h/∂x，将极坐标协方差 R 映射到直角坐标增益 K<sub>k</sub>，显著压制远距方位角放大的横向误差。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">原始极坐标反算 RMSE</div><div class="kpi-v" id="kRawRmse">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">EKF 估计 RMSE</div><div class="kpi-v" id="kEkfRmse">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">误差降幅</div><div class="kpi-v" id="kEkfGain">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">末态位置标准差</div><div class="kpi-v" id="kEkfStd">—</div></div>
+      </div>
+      <canvas id="cvEkf" width="720" height="330"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#34d399"></i>真实目标轨迹</span>
+        <span><i class="dot" style="background:#f87171"></i>含噪雷达极坐标量测</span>
+        <span><i class="dot" style="background:#38bdf8"></i>EKF 估计轨迹</span>
+        <span><i class="dot" style="background:#a78bfa"></i>2σ 协方差椭圆</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 4: Q15 Fixed-Point Quantization SNR & Saturation -->
+  <div class="panel" id="pQ15">
+    <div class="card">
+      <div class="ctrl"><label>定点字长 B (bits, Q<sub>B-1</sub>) <b id="vBits">16</b></label><input id="sBits" type="range" min="4" max="16" step="1" value="16"></div>
+      <div class="ctrl"><label>输入正弦幅值 A (满量程=1.0) <b id="vAmp">0.80</b></label><input id="sAmp" type="range" min="0.05" max="1.45" step="0.05" value="0.80"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bSat" onclick="setOvMode('sat')">饱和削波 (Saturate)</button>
+        <button class="btn" id="bWrap" onclick="setOvMode('wrap')">补码回绕 (Wrap-around)</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn active" id="bRound" onclick="setRndMode('round')">四舍五入 (Round)</button>
+        <button class="btn" id="bTrunc" onclick="setRndMode('trunc')">直接截断 (Truncate)</button>
+      </div>
+      <div class="note">
+        <b>定点定标权衡：</b>Q15 范围为 [-1, 1 − 2⁻¹⁵]。幅值过小浪费有效位（每减半损失 6.02 dB SQNR）；幅值超过 1.0 时发生溢出：硬件饱和保护产生温和削波，而未开启饱和保护的补码回绕会产生满量程 2.0 的剧烈跳变（甚至引发 IIR 溢出极限环振荡）。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">实测 SQNR</div><div class="kpi-v" id="kSqnrMeas">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">理论无削波 SQNR</div><div class="kpi-v" id="kSqnrTh">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">量化步长 LSB (Δ)</div><div class="kpi-v" id="kLsb">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">溢出样点数</div><div class="kpi-v" id="kClip">—</div></div>
+      </div>
+      <canvas id="cvQ15" width="720" height="330"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#94a3b8"></i>理想浮点波形</span>
+        <span><i class="dot" style="background:#38bdf8"></i>定点量化输出</span>
+        <span><i class="dot" style="background:#f87171"></i>溢出/回绕点</span>
+        <span><i class="dot" style="background:#fbbf24"></i>底部：放大后的量化误差 e[n]</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Deterministic PRNG helper for reproducible plots with reseed option
+function mulberry32(a) {
+  return function() {
+    let t = a += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function randn(rng) {
+  let u = 0, v = 0;
+  while (u === 0) u = rng();
+  while (v === 0) v = rng();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+function switchTab(id) {
+  const map = { eye:['tEye','pEye'], costas:['tCostas','pCostas'], ekf:['tEkf','pEkf'], q15:['tQ15','pQ15'] };
+  Object.keys(map).forEach(k => {
+    document.getElementById(map[k][0]).classList.toggle('active', k === id);
+    document.getElementById(map[k][1]).classList.toggle('active', k === id);
+  });
+  if (id === 'eye') drawEye(false);
+  if (id === 'costas') drawCostas(false);
+  if (id === 'ekf') drawEkf(false);
+  if (id === 'q15') drawQ15();
+}
+
+// ============================================================================
+// PANEL 1: MATCHED FILTER & RAISED COSINE EYE DIAGRAM
+// ============================================================================
+let mfMatched = true;
+let eyeSeed = 104729;
+
+function setMfMode(matched) {
+  mfMatched = matched;
+  document.getElementById('bMfOn').classList.toggle('active', matched);
+  document.getElementById('bMfOff').classList.toggle('active', !matched);
+  drawEye(false);
+}
+
+function raisedCosine(t, alpha) {
+  if (Math.abs(t) < 1e-9) return 1.0;
+  if (alpha > 1e-6 && Math.abs(Math.abs(2 * alpha * t) - 1.0) < 1e-6) {
+    return (Math.PI / 4) * Math.sin(Math.PI / (2 * alpha)) / (Math.PI / (2 * alpha));
+  }
+  const sinc = Math.sin(Math.PI * t) / (Math.PI * t);
+  const den = 1.0 - Math.pow(2 * alpha * t, 2);
+  return sinc * Math.cos(Math.PI * alpha * t) / den;
+}
+
+function drawEye(reseed) {
+  if (reseed) eyeSeed += 7919;
+  const rng = mulberry32(eyeSeed);
+  const alpha = parseFloat(document.getElementById('sAlpha').value);
+  const dt = parseFloat(document.getElementById('sDt').value);
+  const ebn0Db = parseFloat(document.getElementById('sEbN0').value);
+  document.getElementById('vAlpha').textContent = alpha.toFixed(2);
+  document.getElementById('vDt').textContent = (dt >= 0 ? '+' : '') + dt.toFixed(2);
+  document.getElementById('vEbN0').textContent = ebn0Db.toFixed(0);
+
+  const sps = 24;
+  const nSym = 52;
+  const bits = Array.from({length: nSym}, () => rng() > 0.5 ? 1 : -1);
+  const ebN0Lin = Math.pow(10, ebn0Db / 10);
+  // Mismatched filter loses ~1.8 dB SNR and introduces extra ISI smoothing
+  const snrEffLin = mfMatched ? 2 * ebN0Lin : 2 * ebN0Lin * Math.pow(10, -1.8 / 10);
+  const noiseStd = 1.0 / Math.sqrt(snrEffLin);
+
+  const totalLen = nSym * sps;
+  const y = new Float64Array(totalLen);
+  const span = 6;
+  for (let i = 0; i < totalLen; i++) {
+    const t = i / sps;
+    let acc = 0;
+    const kMin = Math.max(0, Math.floor(t) - span);
+    const kMax = Math.min(nSym - 1, Math.ceil(t) + span);
+    for (let k = kMin; k <= kMax; k++) {
+      let p = raisedCosine(t - k, alpha);
+      if (!mfMatched) {
+        // Non-matched RC lowpass smear creates deterministic ISI
+        p = 0.82 * p + 0.16 * raisedCosine(t - k - 0.35, Math.min(1, alpha + 0.1));
+      }
+      acc += bits[k] * p;
+    }
+    y[i] = acc + randn(rng) * noiseStd;
+  }
+
+  // Measure eye opening and ISI at t = k + dt
+  let minPos = 99, maxNeg = -99, peakIsi = 0;
+  for (let k = 8; k < nSym - 8; k++) {
+    const idx = Math.round((k + dt) * sps);
+    const val = y[idx];
+    if (bits[k] > 0) { if (val < minPos) minPos = val; }
+    else { if (val > maxNeg) maxNeg = val; }
+    // Deterministic ISI without noise
+    let isi = 0;
+    for (let m = -span; m <= span; m++) {
+      if (m === 0) continue;
+      let p = raisedCosine(dt - m, alpha);
+      if (!mfMatched) p = 0.82 * p + 0.16 * raisedCosine(dt - m - 0.35, Math.min(1, alpha + 0.1));
+      isi += Math.abs(p);
+    }
+    if (isi > peakIsi) peakIsi = isi;
+  }
+  const eyeOpenPct = Math.max(0, ((minPos - maxNeg) / 2.0) * 100);
+  const snrOutDb = 10 * Math.log10(snrEffLin);
+
+  document.getElementById('kEyeSnr').textContent = snrOutDb.toFixed(1) + ' dB';
+  document.getElementById('kEyeOpen').textContent = eyeOpenPct.toFixed(0) + '%';
+  document.getElementById('kEyeOpen').style.color = eyeOpenPct > 45 ? '#34d399' : (eyeOpenPct > 15 ? '#fbbf24' : '#f87171');
+  document.getElementById('kEyeBw').textContent = ((1 + alpha) / 2).toFixed(2);
+  document.getElementById('kEyeIsi').textContent = (peakIsi * 100).toFixed(1) + '%';
+
+  const cv = document.getElementById('cvEye');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (let gx = 0; gx <= 4; gx++) {
+    const x = 48 + gx * (W - 72) / 4;
+    ctx.beginPath(); ctx.moveTo(x, 20); ctx.lineTo(x, H - 30); ctx.stroke();
+  }
+  for (let gy = -2; gy <= 2; gy++) {
+    const py = H / 2 - gy * (H - 60) / 4.4;
+    ctx.beginPath(); ctx.moveTo(48, py); ctx.lineTo(W - 24, py); ctx.stroke();
+  }
+  // Zero threshold line
+  ctx.strokeStyle = '#34d39966'; ctx.setLineDash([5, 5]);
+  ctx.beginPath(); ctx.moveTo(48, H / 2); ctx.lineTo(W - 24, H / 2); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Plot 2-symbol eye traces
+  ctx.strokeStyle = 'rgba(56,189,248,0.42)';
+  ctx.lineWidth = 1.5;
+  const win = 2 * sps;
+  for (let k = 6; k < nSym - 8; k += 1) {
+    ctx.beginPath();
+    for (let j = 0; j <= win; j++) {
+      const idx = k * sps + j - Math.floor(sps / 2);
+      const px = 48 + (j / win) * (W - 72);
+      const py = H / 2 - (y[idx] / 2.2) * (H - 60) / 2;
+      if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // Sampling instant cursor at t = 0.5 + dt (first eye center) and 1.5 + dt
+  [0.5 + dt, 1.5 + dt].forEach(pos => {
+    const sx = 48 + (pos / 2.0) * (W - 72);
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(sx, 20); ctx.lineTo(sx, H - 30); ctx.stroke();
+  });
+
+  // Eye opening bracket at first eye center
+  if (minPos > maxNeg) {
+    const sx = 48 + ((0.5 + dt) / 2.0) * (W - 72);
+    const yTop = H / 2 - (minPos / 2.2) * (H - 60) / 2;
+    const yBot = H / 2 - (maxNeg / 2.2) * (H - 60) / 2;
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(sx, yTop); ctx.lineTo(sx, yBot); ctx.stroke();
+  }
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px ui-monospace,monospace';
+  ctx.fillText('+2.0', 10, 36); ctx.fillText(' 0.0', 10, H / 2 + 4); ctx.fillText('-2.0', 10, H - 32);
+  ctx.fillText('0', 46, H - 12); ctx.fillText('0.5 Ts', 48 + 0.25*(W-72) - 18, H - 12);
+  ctx.fillText('1.0 Ts', 48 + 0.50*(W-72) - 18, H - 12); ctx.fillText('1.5 Ts', 48 + 0.75*(W-72) - 18, H - 12);
+  ctx.fillText('2.0 Ts', W - 54, H - 12);
+}
+
+// ============================================================================
+// PANEL 2: COSTAS LOOP CARRIER PHASE LOCK TRANSIENT
+// ============================================================================
+let costasSeed = 31337;
+
+function drawCostas(reseed) {
+  if (reseed) costasSeed += 4999;
+  const rng = mulberry32(costasSeed);
+  const th0Deg = parseFloat(document.getElementById('sTh0').value);
+  const dfM = parseFloat(document.getElementById('sDf').value);
+  const wn = parseFloat(document.getElementById('sWn').value);
+  const zeta = parseFloat(document.getElementById('sZeta').value);
+  const snrDb = parseFloat(document.getElementById('sCsnr').value);
+
+  document.getElementById('vTh0').textContent = th0Deg.toFixed(0);
+  document.getElementById('vDf').textContent = dfM.toFixed(1);
+  document.getElementById('vWn').textContent = wn.toFixed(2);
+  document.getElementById('vZeta').textContent = zeta.toFixed(2);
+  document.getElementById('vCsnr').textContent = snrDb.toFixed(0);
+
+  const N = 260;
+  const df = dfM * 1e-3 * 2 * Math.PI; // rad/sample
+  const noiseStd = 1.0 / Math.sqrt(2 * Math.pow(10, snrDb / 10));
+  // 2nd-order PI loop filter gains for Kd = 1
+  const kp = 2 * zeta * wn;
+  const ki = wn * wn;
+
+  let phiTrue = th0Deg * Math.PI / 180;
+  let phiNco = 0;
+  let integrator = 0;
+  const errDeg = new Float64Array(N);
+  const iqEarly = [], iqLate = [];
+
+  for (let k = 0; k < N; k++) {
+    const bit = rng() > 0.5 ? 1 : -1;
+    const rxI = bit * Math.cos(phiTrue) + randn(rng) * noiseStd;
+    const rxQ = bit * Math.sin(phiTrue) + randn(rng) * noiseStd;
+    // Mix down with NCO
+    const bbI = rxI * Math.cos(phiNco) + rxQ * Math.sin(phiNco);
+    const bbQ = -rxI * Math.sin(phiNco) + rxQ * Math.cos(phiNco);
+    if (k < 40) iqEarly.push([bbI, bbQ]);
+    if (k >= N - 80) iqLate.push([bbI, bbQ]);
+
+    // Costas phase detector: e = I * Q (proportional to 0.5 sin(2*theta_e))
+    const e = bbI * bbQ;
+    integrator += ki * e;
+    phiNco += kp * e + integrator;
+
+    let pe = (phiTrue - phiNco) * 180 / Math.PI;
+    pe = ((pe + 180) % 360 + 360) % 360 - 180;
+    errDeg[k] = pe;
+    phiTrue += df;
+  }
+
+  // Steady state stats (last 60 samples)
+  const tail = Array.from(errDeg.slice(N - 60));
+  const lastAbs = Math.abs(tail[tail.length - 1]);
+  const locked180 = lastAbs > 90;
+  const ref = locked180 ? (tail[tail.length - 1] > 0 ? 180 : -180) : 0;
+  const residuals = tail.map(v => {
+    let d = v - ref;
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    return d;
+  });
+  const jitter = Math.sqrt(residuals.reduce((s, v) => s + v * v, 0) / residuals.length);
+  let lockIdx = N;
+  for (let k = 0; k < N; k++) {
+    let d = Math.abs(errDeg[k] - ref);
+    if (d > 180) d = 360 - d;
+    if (d < 8) { lockIdx = k; break; }
+  }
+  const bl = (wn / 2) * (zeta + 1 / (4 * zeta));
+
+  document.getElementById('kCLock').textContent = jitter > 22 ? '失锁 / 滑周' : (locked180 ? '±180° 模糊锁定' : '0° 正常锁定');
+  document.getElementById('kCLock').style.color = jitter > 22 ? '#f87171' : (locked180 ? '#fbbf24' : '#34d399');
+  document.getElementById('kCTime').textContent = lockIdx < N ? (lockIdx + ' 步') : '未收敛';
+  document.getElementById('kCJit').textContent = jitter.toFixed(2) + '°';
+  document.getElementById('kCBl').textContent = bl.toFixed(3) + ' rad/s';
+
+  const cv = document.getElementById('cvCostas');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left: Phase Error Transient (0 .. 440px)
+  const Lx0 = 46, Lx1 = 445, Ly0 = 24, Ly1 = H - 30;
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  [-180, -90, 0, 90, 180].forEach(deg => {
+    const py = Ly0 + (180 - deg) / 360 * (Ly1 - Ly0);
+    ctx.beginPath(); ctx.moveTo(Lx0, py); ctx.lineTo(Lx1, py); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px ui-monospace,monospace';
+    ctx.fillText((deg >= 0 ? ' ' : '') + deg + '°', 6, py + 4);
+  });
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let k = 0; k < N; k++) {
+    const px = Lx0 + (k / (N - 1)) * (Lx1 - Lx0);
+    const py = Ly0 + (180 - errDeg[k]) / 360 * (Ly1 - Ly0);
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11.5px sans-serif';
+  ctx.fillText('相位误差 θe[k] 瞬态收敛', Lx0 + 8, 16);
+
+  // Right: I/Q Constellation (480 .. 700px)
+  const cx = 590, cy = H / 2, rad = 98;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, rad * 0.65, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx, cy - rad); ctx.lineTo(cx, cy + rad); ctx.stroke();
+  ctx.fillStyle = '#cbd5e1'; ctx.fillText('基带 I/Q 星座', cx - 40, 16);
+
+  iqEarly.forEach(([I, Q]) => {
+    ctx.fillStyle = 'rgba(251,191,36,0.55)';
+    ctx.beginPath(); ctx.arc(cx + I * rad * 0.65, cy - Q * rad * 0.65, 3, 0, Math.PI * 2); ctx.fill();
+  });
+  iqLate.forEach(([I, Q]) => {
+    ctx.fillStyle = 'rgba(52,211,153,0.85)';
+    ctx.beginPath(); ctx.arc(cx + I * rad * 0.65, cy - Q * rad * 0.65, 3.2, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+// ============================================================================
+// PANEL 3: 2D NONLINEAR EKF POLAR RANGE-BEARING TRACKING
+// ============================================================================
+let ekfShowEll = true;
+let ekfSeed = 88001;
+
+function toggleEll(on) {
+  ekfShowEll = on;
+  document.getElementById('bEllOn').classList.toggle('active', on);
+  document.getElementById('bEllOff').classList.toggle('active', !on);
+  drawEkf(false);
+}
+
+// Small 4x4 / 2x2 matrix helpers
+function matMul(A, B) {
+  const m = A.length, n = B[0].length, p = B.length;
+  const C = Array.from({length: m}, () => new Float64Array(n));
+  for (let i = 0; i < m; i++)
+    for (let j = 0; j < n; j++) {
+      let s = 0;
+      for (let k = 0; k < p; k++) s += A[i][k] * B[k][j];
+      C[i][j] = s;
+    }
+  return C;
+}
+function matT(A) {
+  const m = A.length, n = A[0].length;
+  return Array.from({length: n}, (_, j) => Array.from({length: m}, (_, i) => A[i][j]));
+}
+function matAdd(A, B) { return A.map((r, i) => r.map((v, j) => v + B[i][j])); }
+function matSub(A, B) { return A.map((r, i) => r.map((v, j) => v - B[i][j])); }
+function inv2x2(M) {
+  const det = M[0][0] * M[1][1] - M[0][1] * M[1][0];
+  return [[M[1][1] / det, -M[0][1] / det], [-M[1][0] / det, M[0][0] / det]];
+}
+
+function drawEkf(reseed) {
+  if (reseed) ekfSeed += 6151;
+  const rng = mulberry32(ekfSeed);
+  const sigR = parseFloat(document.getElementById('sSr').value);
+  const sigThDeg = parseFloat(document.getElementById('sSth').value);
+  const qVal = parseFloat(document.getElementById('sQ').value);
+  document.getElementById('vSr').textContent = sigR.toFixed(1);
+  document.getElementById('vSth').textContent = sigThDeg.toFixed(1);
+  document.getElementById('vQ').textContent = qVal.toFixed(2);
+
+  const sigTh = sigThDeg * Math.PI / 180;
+  const dt = 0.5;
+  const steps = 65;
+
+  // Constant-velocity transition F and process covariance Q
+  const F = [
+    [1, 0, dt, 0],
+    [0, 1, 0, dt],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1]
+  ];
+  const dt2 = dt * dt, dt3 = dt2 * dt / 2, dt4 = dt2 * dt2 / 4;
+  const Q = [
+    [dt4 * qVal, 0, dt3 * qVal, 0],
+    [0, dt4 * qVal, 0, dt3 * qVal],
+    [dt3 * qVal, 0, dt2 * qVal, 0],
+    [0, dt3 * qVal, 0, dt2 * qVal]
+  ];
+  const R = [[sigR * sigR, 0], [0, sigTh * sigTh]];
+  const I4 = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
+
+  // Generate true curved trajectory
+  let tx = 18, ty = 12, vx = 3.2, vy = 1.8;
+  const truePts = [], measPts = [], estPts = [], covs = [];
+
+  // Initialize EKF state & covariance
+  let xh = [20, 14, 2.6, 1.4];
+  let P = [[25,0,0,0],[0,25,0,0],[0,0,6,0],[0,0,0,6]];
+
+  let rawSqErr = 0, ekfSqErr = 0;
+
+  for (let k = 0; k < steps; k++) {
+    // Gentle coordinated turn acceleration
+    const ax = -0.055 * vy + 0.08 * Math.sin(k * 0.14);
+    const ay = 0.055 * vx - 0.06 * Math.cos(k * 0.11);
+    tx += vx * dt + 0.5 * ax * dt2;
+    ty += vy * dt + 0.5 * ay * dt2;
+    vx += ax * dt;
+    vy += ay * dt;
+    truePts.push([tx, ty]);
+
+    // Polar radar measurement from origin (0,0)
+    const rTrue = Math.hypot(tx, ty);
+    const thTrue = Math.atan2(ty, tx);
+    const rMeas = Math.max(1.0, rTrue + randn(rng) * sigR);
+    const thMeas = thTrue + randn(rng) * sigTh;
+    const mx = rMeas * Math.cos(thMeas);
+    const my = rMeas * Math.sin(thMeas);
+    measPts.push([mx, my]);
+    rawSqErr += (mx - tx) ** 2 + (my - ty) ** 2;
+
+    // 1. EKF Predict
+    const xp = [xh[0] + xh[2] * dt, xh[1] + xh[3] * dt, xh[2], xh[3]];
+    const Pp = matAdd(matMul(matMul(F, P), matT(F)), Q);
+
+    // 2. Nonlinear measurement h(xp) and Jacobian H
+    const rPred = Math.max(0.5, Math.hypot(xp[0], xp[1]));
+    const thPred = Math.atan2(xp[1], xp[0]);
+    const r2 = rPred * rPred;
+    const H = [
+      [xp[0] / rPred, xp[1] / rPred, 0, 0],
+      [-xp[1] / r2, xp[0] / r2, 0, 0]
+    ];
+
+    // Innovation with angle wrapping
+    let dTh = thMeas - thPred;
+    while (dTh > Math.PI) dTh -= 2 * Math.PI;
+    while (dTh < -Math.PI) dTh += 2 * Math.PI;
+    const innov = [rMeas - rPred, dTh];
+
+    // 3. Kalman Gain & Update
+    const S = matAdd(matMul(matMul(H, Pp), matT(H)), R);
+    const K = matMul(matMul(Pp, matT(H)), inv2x2(S));
+    xh = [
+      xp[0] + K[0][0] * innov[0] + K[0][1] * innov[1],
+      xp[1] + K[1][0] * innov[0] + K[1][1] * innov[1],
+      xp[2] + K[2][0] * innov[0] + K[2][1] * innov[1],
+      xp[3] + K[3][0] * innov[0] + K[3][1] * innov[1]
+    ];
+    const KH = matMul(K, H);
+    P = matMul(matSub(I4, KH), Pp);
+
+    estPts.push([xh[0], xh[1]]);
+    if (k % 8 === 7 || k === steps - 1) covs.push([xh[0], xh[1], P[0][0], P[0][1], P[1][1]]);
+    ekfSqErr += (xh[0] - tx) ** 2 + (xh[1] - ty) ** 2;
+  }
+
+  const rawRmse = Math.sqrt(rawSqErr / steps);
+  const ekfRmse = Math.sqrt(ekfSqErr / steps);
+  const gainPct = (1 - ekfRmse / rawRmse) * 100;
+  const endStd = Math.sqrt(P[0][0] + P[1][1]);
+
+  document.getElementById('kRawRmse').textContent = rawRmse.toFixed(2) + ' m';
+  document.getElementById('kEkfRmse').textContent = ekfRmse.toFixed(2) + ' m';
+  document.getElementById('kEkfRmse').style.color = '#34d399';
+  document.getElementById('kEkfGain').textContent = (gainPct >= 0 ? '-' : '+') + Math.abs(gainPct).toFixed(1) + '%';
+  document.getElementById('kEkfStd').textContent = endStd.toFixed(2) + ' m';
+
+  // Auto-scale bounding box
+  const allPts = truePts.concat(measPts, estPts, [[0, 0]]);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  allPts.forEach(([x, y]) => {
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  });
+  const pad = 12;
+  minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+
+  const cv = document.getElementById('cvEkf');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const sx = (W - 60) / (maxX - minX);
+  const sy = (H - 46) / (maxY - minY);
+  const scale = Math.min(sx, sy);
+  const ox = 36 + ((W - 60) - (maxX - minX) * scale) / 2;
+  const oy = H - 24 - ((H - 46) - (maxY - minY) * scale) / 2;
+  const px = x => ox + (x - minX) * scale;
+  const py = y => oy - (y - minY) * scale;
+
+  // Radar origin marker
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath(); ctx.arc(px(0), py(0), 5, 0, Math.PI * 2); ctx.fill();
+  ctx.font = '11px ui-monospace,monospace';
+  ctx.fillText('Radar (0,0)', px(0) + 8, py(0) + 4);
+
+  // Raw measurements
+  measPts.forEach(([x, y]) => {
+    ctx.fillStyle = 'rgba(248,113,113,0.6)';
+    ctx.beginPath(); ctx.arc(px(x), py(y), 2.8, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // True trajectory
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  truePts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(px(x), py(y)) : ctx.lineTo(px(x), py(y)));
+  ctx.stroke();
+
+  // EKF trajectory
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  estPts.forEach(([x, y], i) => i === 0 ? ctx.moveTo(px(x), py(y)) : ctx.lineTo(px(x), py(y)));
+  ctx.stroke();
+
+  // 2-sigma covariance ellipses
+  if (ekfShowEll) {
+    ctx.strokeStyle = 'rgba(167,139,250,0.85)'; ctx.lineWidth = 1.4;
+    covs.forEach(([cx, cy, a, b, d]) => {
+      const tr = a + d, det = Math.max(1e-6, a * d - b * b);
+      const disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+      const l1 = Math.max(0.01, tr / 2 + disc);
+      const l2 = Math.max(0.01, tr / 2 - disc);
+      const ang = 0.5 * Math.atan2(2 * b, a - d);
+      ctx.save();
+      ctx.translate(px(cx), py(cy));
+      ctx.rotate(-ang);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 2 * Math.sqrt(l1) * scale, 2 * Math.sqrt(l2) * scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+}
+
+// ============================================================================
+// PANEL 4: Q15 FIXED-POINT QUANTIZATION SNR & SATURATION
+// ============================================================================
+let ovMode = 'sat';
+let rndMode = 'round';
+
+function setOvMode(m) {
+  ovMode = m;
+  document.getElementById('bSat').classList.toggle('active', m === 'sat');
+  document.getElementById('bWrap').classList.toggle('active', m === 'wrap');
+  drawQ15();
+}
+function setRndMode(m) {
+  rndMode = m;
+  document.getElementById('bRound').classList.toggle('active', m === 'round');
+  document.getElementById('bTrunc').classList.toggle('active', m === 'trunc');
+  drawQ15();
+}
+
+function drawQ15() {
+  const B = parseInt(document.getElementById('sBits').value, 10);
+  const A = parseFloat(document.getElementById('sAmp').value);
+  document.getElementById('vBits').textContent = B;
+  document.getElementById('vAmp').textContent = A.toFixed(2);
+
+  const N = 240;
+  const halfScale = Math.pow(2, B - 1);
+  const lsb = 1.0 / halfScale;
+  const maxInt = halfScale - 1;
+  const minInt = -halfScale;
+  const modRange = 2 * halfScale;
+
+  const xf = new Float64Array(N);
+  const xq = new Float64Array(N);
+  const err = new Float64Array(N);
+  const clipped = new Uint8Array(N);
+
+  let sigPow = 0, errPow = 0, clipCnt = 0;
+  for (let n = 0; n < N; n++) {
+    const val = A * Math.sin(2 * Math.PI * 2.0 * n / N);
+    xf[n] = val;
+    let scaled = val * halfScale;
+    let qInt = rndMode === 'round' ? Math.round(scaled) : Math.floor(scaled);
+
+    if (qInt > maxInt || qInt < minInt) {
+      clipped[n] = 1;
+      clipCnt++;
+      if (ovMode === 'sat') {
+        qInt = Math.max(minInt, Math.min(maxInt, qInt));
+      } else {
+        qInt = ((qInt - minInt) % modRange + modRange) % modRange + minInt;
+      }
+    }
+    xq[n] = qInt * lsb;
+    err[n] = xq[n] - val;
+    sigPow += val * val;
+    errPow += err[n] * err[n];
+  }
+
+  const sqnrMeas = 10 * Math.log10(sigPow / Math.max(1e-15, errPow));
+  const sqnrTh = 6.0206 * B + 1.7609 + 20 * Math.log10(Math.min(1.0, A));
+
+  document.getElementById('kSqnrMeas').textContent = sqnrMeas.toFixed(1) + ' dB';
+  document.getElementById('kSqnrMeas').style.color = clipCnt > 0 ? '#f87171' : '#34d399';
+  document.getElementById('kSqnrTh').textContent = sqnrTh.toFixed(1) + ' dB';
+  document.getElementById('kLsb').textContent = lsb.toExponential(2);
+  document.getElementById('kClip').textContent = clipCnt + ' / ' + N;
+  document.getElementById('kClip').style.color = clipCnt > 0 ? '#f87171' : '#34d399';
+
+  const cv = document.getElementById('cvQ15');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Top pane: waveform (y = 20..215)
+  const mid1 = 118, amp1 = 68;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(44, mid1); ctx.lineTo(W - 20, mid1); ctx.stroke();
+  // ±1.0 full-scale rails
+  ctx.strokeStyle = '#fbbf2466'; ctx.setLineDash([4, 4]);
+  [mid1 - amp1, mid1 + amp1].forEach(ry => {
+    ctx.beginPath(); ctx.moveTo(44, ry); ctx.lineTo(W - 20, ry); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px ui-monospace,monospace';
+  ctx.fillText('+1.0', 8, mid1 - amp1 + 4);
+  ctx.fillText(' 0.0', 8, mid1 + 4);
+  ctx.fillText('-1.0', 8, mid1 + amp1 + 4);
+
+  // Ideal float curve
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let n = 0; n < N; n++) {
+    const px = 44 + (n / (N - 1)) * (W - 64);
+    const py = mid1 - xf[n] * amp1;
+    if (n === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Quantized curve
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let n = 0; n < N; n++) {
+    const px = 44 + (n / (N - 1)) * (W - 64);
+    const py = mid1 - xq[n] * amp1;
+    if (n === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+
+  // Highlight overflow points
+  for (let n = 0; n < N; n++) {
+    if (clipped[n]) {
+      const px = 44 + (n / (N - 1)) * (W - 64);
+      const py = mid1 - xq[n] * amp1;
+      ctx.fillStyle = '#f87171';
+      ctx.beginPath(); ctx.arc(px, py, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Bottom pane: error e[n] (y = 235..315)
+  const mid2 = 275, amp2 = 34;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(44, mid2); ctx.lineTo(W - 20, mid2); ctx.stroke();
+  let maxErr = 1e-6;
+  for (let n = 0; n < N; n++) if (Math.abs(err[n]) > maxErr) maxErr = Math.abs(err[n]);
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let n = 0; n < N; n++) {
+    const px = 44 + (n / (N - 1)) * (W - 64);
+    const py = mid2 - (err[n] / maxErr) * amp2;
+    if (n === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText('e[n] max=' + maxErr.toExponential(1), 48, 240);
+}
+
+['sAlpha','sDt','sEbN0'].forEach(id => document.getElementById(id).addEventListener('input', () => drawEye(false)));
+['sTh0','sDf','sWn','sZeta','sCsnr'].forEach(id => document.getElementById(id).addEventListener('input', () => drawCostas(false)));
+['sSr','sSth','sQ'].forEach(id => document.getElementById(id).addEventListener('input', () => drawEkf(false)));
+['sBits','sAmp'].forEach(id => document.getElementById(id).addEventListener('input', drawQ15));
+
+drawEye(false);
+</script>
+</body>
+</html>

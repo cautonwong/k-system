@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PMSM FOC、磁性元件损耗与 Boost PFC 实验室 · K-System Livebook</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8; --acc:#f59e0b; --cyan:#22d3ee; --green:#34d399; --red:#f87171; --violet:#a78bfa; --pink:#f472b6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1160px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(34,211,238,.14); color:var(--cyan); border:1px solid var(--cyan); font-weight:600; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .tab { padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:330px 1fr; gap:16px; }
+  @media(max-width:860px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .ctrl select { width:100%; background:#0f172a; color:#f8fafc; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; }
+  .btn-row { display:flex; gap:8px; margin-bottom:10px; }
+  .btn { flex:1; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12.5px; font-weight:600; }
+  .btn.primary { background:var(--cyan); color:#0f172a; border-color:var(--cyan); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:14.5px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .kpi-v.ok { color:var(--green); }
+  .kpi-v.bad { color:var(--red); }
+  .kpi-v.cyan { color:var(--cyan); }
+  canvas { width:100%; height:340px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .note { font-size:12px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--cyan); }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:#94a3b8; margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>PMSM FOC 矢量调制、磁性元件损耗与 Boost PFC 实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Erickson Ch.13–18 + Basso + Rashid + 王兆安 + Ellis + Frigeni · 覆盖节点 405–414</div>
+    </div>
+    <span class="badge">电机驱动 · 磁性元件 · 有源 PFC</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0)">1. PMSM FOC (abc→αβ→dq) 与 SVPWM 六边形调制</button>
+    <button class="tab" onclick="switchTab(1)">2. 功率磁性元件：气隙电感与 Steinmetz 磁芯损耗</button>
+    <button class="tab" onclick="switchTab(2)">3. Boost PFC 输入电流整形、THD 与功率因数分析</button>
+  </div>
+
+  <!-- TAB 1: PMSM FOC & SVPWM -->
+  <div id="p0" class="panel active">
+    <div class="card">
+      <div class="btn-row">
+        <button id="btnFocPlay" class="btn primary" onclick="toggleFocPlay()">▶ 启动旋转动画</button>
+        <button class="btn" onclick="resetFoc()">重置 MTPA</button>
+      </div>
+      <div class="ctrl"><label>电角度 θ_e (deg) <b id="v1Th">45°</b></label><input id="s1Th" type="range" min="0" max="360" step="1" value="45"></div>
+      <div class="ctrl"><label>d 轴电流指令 i_d* (A, 弱磁为负) <b id="v1Id">0.0</b></label><input id="s1Id" type="range" min="-12" max="4" step="0.5" value="0"></div>
+      <div class="ctrl"><label>q 轴转矩电流 i_q* (A) <b id="v1Iq">10.0</b></label><input id="s1Iq" type="range" min="0" max="20" step="0.5" value="10"></div>
+      <div class="ctrl"><label>直流母线电压 V_dc (V) <b id="v1Vdc">310</b></label><input id="s1Vdc" type="range" min="48" max="600" step="10" value="310"></div>
+      <div class="ctrl"><label>SVPWM 调制比 m (≤1.0 线性区) <b id="v1Mod">0.78</b></label><input id="s1Mod" type="range" min="0.10" max="1.12" step="0.02" value="0.78"></div>
+      <div class="note">
+        <b>Clarke / Park 解耦与 SVPWM：</b>三相静止电流 (i<sub>a</sub>, i<sub>b</sub>, i<sub>c</sub>) 经等幅值 Clarke 变换映入 αβ 平面，再经旋转角 θ<sub>e</sub> 的 Park 矩阵转为直流量 (i<sub>d</sub>, i<sub>q</sub>)。SVPWM 用相邻两非零矢量 V<sub>k</sub>, V<sub>k+1</sub> 与零矢量 V<sub>0</sub>/V<sub>7</sub> 合成 V<sub>ref</sub>，线性内切圆半径为 V<sub>dc</sub>/√3（较 SPWM 提升 15.47% 母线利用率）。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">当前 SVPWM 扇区</div><div class="kpi-v cyan" id="k1Sec">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">矢量占空比 (T1 / T2 / T0)</div><div class="kpi-v" id="k1Duty">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">三相电流 (ia, ib, ic)</div><div class="kpi-v ok" id="k1Abc">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">电磁转矩 T_e (N·m)</div><div class="kpi-v" id="k1Te">—</div></div>
+      </div>
+      <canvas id="cv1" width="760" height="340"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#f87171"></span>i_a / d 轴</span>
+        <span><span class="dot" style="background:#34d399"></span>i_b / q 轴</span>
+        <span><span class="dot" style="background:#22d3ee"></span>i_c / 电流矢量 i_s</span>
+        <span><span class="dot" style="background:#f59e0b"></span>SVPWM 参考电压矢量 V_ref</span>
+        <span><span class="dot" style="background:#a78bfa"></span>线性内切圆 (V_dc/√3)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: Magnetics & Steinmetz Core Loss -->
+  <div id="p1" class="panel">
+    <div class="card">
+      <div class="ctrl">
+        <label>磁芯材料 (Steinmetz 参数 k, α, β)</label>
+        <select id="t2Mat">
+          <option value="pc40">TDK PC40 铁氧体 (B_sat=390mT, α=1.46, β=2.75)</option>
+          <option value="pc95">TDK PC95 低损铁氧体 (B_sat=410mT, α=1.38, β=2.65)</option>
+          <option value="n87">EPCOS N87 铁氧体 (B_sat=390mT, α=1.42, β=2.70)</option>
+          <option value="sendust">铁硅铝 Sendust 60μ (B_sat=1000mT, α=1.52, β=2.15)</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>绕组匝数 N <b id="v2N">24</b></label><input id="s2N" type="range" min="6" max="80" step="1" value="24"></div>
+      <div class="ctrl"><label>磁芯有效截面积 A_e (mm²) <b id="v2Ae">120</b></label><input id="s2Ae" type="range" min="30" max="400" step="10" value="120"></div>
+      <div class="ctrl"><label>气隙长度 l_g (mm) <b id="v2Lg">0.60</b></label><input id="s2Lg" type="range" min="0.05" max="3.00" step="0.05" value="0.60"></div>
+      <div class="ctrl"><label>开关频率 f_sw (kHz) <b id="v2F">100</b></label><input id="s2F" type="range" min="20" max="400" step="10" value="100"></div>
+      <div class="ctrl"><label>直流偏置电流 I_dc (A) <b id="v2Idc">6.0</b></label><input id="s2Idc" type="range" min="0.5" max="25" step="0.5" value="6"></div>
+      <div class="ctrl"><label>纹波峰峰值 ΔI_pp (A) <b id="v2Di">2.4</b></label><input id="s2Di" type="range" min="0.2" max="10" step="0.2" value="2.4"></div>
+      <div class="note">
+        <b>气隙储能与 Steinmetz 方程：</b>开气隙将总磁阻提升为 R<sub>tot</sub> = l<sub>e</sub>/(μ<sub>0</sub>μ<sub>r</sub>A<sub>e</sub>) + l<sub>g</sub>/(μ<sub>0</sub>A<sub>e</sub>)，使电感 L = N²/R<sub>tot</sub> 稳定抗饱和并将能量存于气隙。高频磁芯损耗密度 P<sub>v</sub> = k·f<sup>α</sup>·B<sub>ac</sub><sup>β</sup>，最佳工作磁密位于铁损与铜损之和极小点。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">气隙电感 L</div><div class="kpi-v cyan" id="k2L">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">峰值磁密 B_pk (vs B_sat)</div><div class="kpi-v" id="k2Bpk">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">交流磁密幅值 B_ac</div><div class="kpi-v" id="k2Bac">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">总损耗 (铁损 / 铜损)</div><div class="kpi-v" id="k2Loss">—</div></div>
+      </div>
+      <canvas id="cv2" width="760" height="340"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#22d3ee"></span>气隙剪切 B-H 曲线与工作点</span>
+        <span><span class="dot" style="background:#f87171"></span>饱和磁密 B_sat 警戒线</span>
+        <span><span class="dot" style="background:#f59e0b"></span>铁损 P_core(B_ac)</span>
+        <span><span class="dot" style="background:#34d399"></span>铜损 P_cu(B_ac)</span>
+        <span><span class="dot" style="background:#a78bfa"></span>总损耗 P_tot</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Boost PFC Input Current Shaping -->
+  <div id="p2" class="panel">
+    <div class="card">
+      <div class="ctrl"><label>电网有效值电压 V_ac (Vrms) <b id="v3Vac">220</b></label><input id="s3Vac" type="range" min="90" max="265" step="5" value="220"></div>
+      <div class="ctrl"><label>母线输出电压 V_dc (V) <b id="v3Vdc">400</b></label><input id="s3Vdc" type="range" min="360" max="430" step="5" value="400"></div>
+      <div class="ctrl"><label>额定输出功率 P_o (W) <b id="v3Po">1000</b></label><input id="s3Po" type="range" min="150" max="2500" step="50" value="1000"></div>
+      <div class="ctrl"><label>Boost PFC 电感 L (μH) <b id="v3L">360</b></label><input id="s3L" type="range" min="100" max="1000" step="20" value="360"></div>
+      <div class="ctrl"><label>过零畸变 / 相位超前 φ_zc (deg) <b id="v3Phi">2.0°</b></label><input id="s3Phi" type="range" min="0" max="15" step="0.5" value="2"></div>
+      <div class="ctrl"><label>母线 2f_line 纹波注入三次谐波 (%) <b id="v3H3">3.0%</b></label><input id="s3H3" type="range" min="0" max="20" step="0.5" value="3"></div>
+      <div class="note">
+        <b>平均电流模式 Boost PFC：</b>内环迫使电感电流平均值跟踪全波整流后的输入电压包络 |v<sub>in</sub>(t)|，占空比按 D(t) = 1 − |v<sub>in</sub>(t)|/V<sub>dc</sub> 连续调制；外环电压带宽必须压低至 10–20 Hz（远低于 100/120 Hz 二次纹波），以防三次谐波注入劣化 THD 与功率因数 PF = cos(φ<sub>1</sub>)/√(1 + THD²)。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">总功率因数 PF</div><div class="kpi-v ok" id="k3Pf">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">电流总谐波畸变 THD_i</div><div class="kpi-v" id="k3Thd">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">电感峰值电流 I_L,pk</div><div class="kpi-v cyan" id="k3Ipk">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">占空比变化范围 D(t)</div><div class="kpi-v" id="k3Duty">—</div></div>
+      </div>
+      <canvas id="cv3" width="760" height="340"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#f59e0b"></span>电网电压 v_ac(t) (归一化)</span>
+        <span><span class="dot" style="background:#22d3ee"></span>PFC 整形输入电流 i_ac(t)</span>
+        <span><span class="dot" style="background:#34d399"></span>高频开关电流纹波包络</span>
+        <span><span class="dot" style="background:#a78bfa"></span>奇次谐波谱 (1,3,5,7,9 次)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let activeTab = 0;
+let focPlaying = false;
+let focTimer = null;
+
+function switchTab(idx) {
+  activeTab = idx;
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === idx));
+  document.querySelectorAll('.panel').forEach((p, i) => p.classList.toggle('active', i === idx));
+  if (idx === 0) drawFoc();
+  if (idx === 1) drawMag();
+  if (idx === 2) drawPfc();
+}
+
+/* ======================== TAB 1: PMSM FOC & SVPWM ======================== */
+function toggleFocPlay() {
+  focPlaying = !focPlaying;
+  $('btnFocPlay').textContent = focPlaying ? '⏸ 暂停旋转动画' : '▶ 启动旋转动画';
+  if (focPlaying) {
+    focTimer = setInterval(() => {
+      let th = (parseFloat($('s1Th').value) + 2) % 360;
+      $('s1Th').value = th;
+      drawFoc();
+    }, 45);
+  } else {
+    clearInterval(focTimer);
+  }
+}
+
+function resetFoc() {
+  $('s1Th').value = 45; $('s1Id').value = 0; $('s1Iq').value = 10; $('s1Vdc').value = 310; $('s1Mod').value = 0.78;
+  drawFoc();
+}
+
+function drawFoc() {
+  const thDeg = parseFloat($('s1Th').value);
+  const id = parseFloat($('s1Id').value);
+  const iq = parseFloat($('s1Iq').value);
+  const vdc = parseFloat($('s1Vdc').value);
+  const mod = parseFloat($('s1Mod').value);
+
+  $('v1Th').textContent = thDeg.toFixed(0) + '°';
+  $('v1Id').textContent = id.toFixed(1);
+  $('v1Iq').textContent = iq.toFixed(1);
+  $('v1Vdc').textContent = vdc.toFixed(0);
+  $('v1Mod').textContent = mod.toFixed(2);
+
+  const th = thDeg * Math.PI / 180;
+  // Inverse Park: dq -> alpha-beta
+  const ialpha = id * Math.cos(th) - iq * Math.sin(th);
+  const ibeta  = id * Math.sin(th) + iq * Math.cos(th);
+  // Inverse Clarke (amplitude invariant): alpha-beta -> abc
+  const ia = ialpha;
+  const ib = -0.5 * ialpha + (Math.sqrt(3) / 2) * ibeta;
+  const ic = -0.5 * ialpha - (Math.sqrt(3) / 2) * ibeta;
+
+  // PMSM torque: p=4 pole pairs, psi_f=0.12 Wb, Ld=2.2mH, Lq=3.4mH (IPMSM)
+  const p = 4, psi_f = 0.12, Ld = 0.0022, Lq = 0.0034;
+  const Te = 1.5 * p * (psi_f * iq + (Ld - Lq) * id * iq);
+
+  // SVPWM voltage reference angle leads d-axis roughly by 90 deg + power factor angle
+  const vAngDeg = (thDeg + 75) % 360;
+  const vAng = vAngDeg * Math.PI / 180;
+  const sector = Math.floor(vAngDeg / 60) + 1; // 1..6
+  const localAng = (vAngDeg - (sector - 1) * 60) * Math.PI / 180;
+  // Linear modulation m = |Vref| / (Vdc / sqrt(3))
+  const mEff = Math.min(mod, 1.15);
+  let T1 = mEff * Math.sin(Math.PI / 3 - localAng);
+  let T2 = mEff * Math.sin(localAng);
+  let T0 = 1.0 - T1 - T2;
+  const overmod = T0 < 0;
+  if (overmod) {
+    const sum = T1 + T2;
+    T1 /= sum; T2 /= sum; T0 = 0;
+  }
+
+  $('k1Sec').textContent = '扇区 ' + sector + (overmod ? ' (过调制)' : ' (线性区)');
+  $('k1Sec').className = 'kpi-v ' + (overmod ? 'bad' : 'cyan');
+  $('k1Duty').textContent = (T1*100).toFixed(0) + '% / ' + (T2*100).toFixed(0) + '% / ' + (T0*100).toFixed(0) + '%';
+  $('k1Abc').textContent = ia.toFixed(1) + ', ' + ib.toFixed(1) + ', ' + ic.toFixed(1) + ' A';
+  $('k1Te').textContent = Te.toFixed(2) + ' N·m';
+
+  const cv = $('cv1'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left half: 3-phase abc waveforms
+  const lx = 44, ly = 26, lw = 330, lh = 278;
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  ctx.strokeRect(lx, ly, lw, lh);
+  const midY = ly + lh / 2;
+  ctx.beginPath(); ctx.moveTo(lx, midY); ctx.lineTo(lx + lw, midY); ctx.strokeStyle = '#334155'; ctx.stroke();
+
+  const Is = Math.hypot(id, iq);
+  const scaleI = (lh * 0.42) / Math.max(22, Is * 1.1);
+  const curAng = Math.atan2(iq, id);
+  const phases = [
+    { off: 0, col: '#f87171', lbl: 'i_a' },
+    { off: -2*Math.PI/3, col: '#34d399', lbl: 'i_b' },
+    { off: 2*Math.PI/3, col: '#22d3ee', lbl: 'i_c' }
+  ];
+  phases.forEach(ph => {
+    ctx.beginPath();
+    for (let px = 0; px <= lw; px += 2) {
+      const a = (px / lw) * 2 * Math.PI;
+      const val = Is * Math.cos(a + curAng + ph.off);
+      const y = midY - val * scaleI;
+      if (px === 0) ctx.moveTo(lx + px, y); else ctx.lineTo(lx + px, y);
+    }
+    ctx.strokeStyle = ph.col; ctx.lineWidth = 2; ctx.stroke();
+  });
+
+  // Current angle vertical cursor
+  const cxPos = lx + (thDeg / 360) * lw;
+  ctx.beginPath(); ctx.moveTo(cxPos, ly); ctx.lineTo(cxPos, ly + lh);
+  ctx.strokeStyle = '#f59e0b'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px sans-serif';
+  ctx.fillText('三相定子电流 abc(θ_e) · 0° → 360°', lx + 6, ly - 8);
+
+  // Right half: SVPWM Hexagon & Rotating dq Frame
+  const cx = 565, cy = 172, R = 122; // Hexagon vertex radius = (2/3) Vdc
+  const Rlin = R * Math.sqrt(3) / 2; // Inscribed linear circle = Vdc/sqrt(3)
+
+  // Inscribed circle
+  ctx.beginPath(); ctx.arc(cx, cy, Rlin, 0, 2 * Math.PI);
+  ctx.strokeStyle = 'rgba(167,139,250,0.55)'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+
+  // Hexagon & 6 active vectors
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const a = k * Math.PI / 3;
+    const vx = cx + R * Math.cos(a), vy = cy - R * Math.sin(a);
+    if (k === 0) ctx.moveTo(vx, vy); else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.8; ctx.stroke();
+
+  const vecNames = ['V1(100)', 'V2(110)', 'V3(010)', 'V4(011)', 'V5(001)', 'V6(101)'];
+  for (let k = 0; k < 6; k++) {
+    const a = k * Math.PI / 3;
+    const vx = cx + R * Math.cos(a), vy = cy - R * Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(vx, vy);
+    ctx.strokeStyle = (k === sector - 1 || k === (sector % 6)) ? 'rgba(245,158,11,0.45)' : '#1e293b';
+    ctx.lineWidth = (k === sector - 1 || k === (sector % 6)) ? 2 : 1;
+    ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '10px ui-monospace,monospace';
+    const tx = cx + (R + 18) * Math.cos(a) - 20, ty = cy - (R + 15) * Math.sin(a) + 4;
+    ctx.fillText(vecNames[k], tx, ty);
+  }
+
+  // Rotating d-axis & q-axis
+  const dLen = 92;
+  drawArrow(ctx, cx, cy, cx + dLen * Math.cos(th), cy - dLen * Math.sin(th), '#f87171', 2);
+  drawArrow(ctx, cx, cy, cx + dLen * Math.cos(th + Math.PI/2), cy - dLen * Math.sin(th + Math.PI/2), '#34d399', 2);
+  ctx.fillStyle = '#f87171'; ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('d', cx + (dLen+10)*Math.cos(th)-3, cy - (dLen+10)*Math.sin(th)+4);
+  ctx.fillStyle = '#34d399';
+  ctx.fillText('q', cx + (dLen+10)*Math.cos(th+Math.PI/2)-3, cy - (dLen+10)*Math.sin(th+Math.PI/2)+4);
+
+  // Stator current vector i_s
+  const iScale = Rlin / 22;
+  drawArrow(ctx, cx, cy, cx + ialpha * iScale, cy - ibeta * iScale, '#22d3ee', 2.8);
+
+  // SVPWM V_ref vector
+  const vMagPx = Math.min(mod * Rlin, R * Math.cos(Math.PI/6) / Math.cos(localAng - Math.PI/6));
+  const vrx = cx + vMagPx * Math.cos(vAng), vry = cy - vMagPx * Math.sin(vAng);
+  drawArrow(ctx, cx, cy, vrx, vry, '#f59e0b', 3.2);
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px sans-serif';
+  ctx.fillText('αβ 平面 · SVPWM 六边形与旋转 d-q 坐标系', 430, 18);
+}
+
+function drawArrow(ctx, x1, y1, x2, y2, color, width) {
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+  const hl = 8;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - hl * Math.cos(ang - 0.42), y2 - hl * Math.sin(ang - 0.42));
+  ctx.lineTo(x2 - hl * Math.cos(ang + 0.42), y2 - hl * Math.sin(ang + 0.42));
+  ctx.closePath();
+  ctx.fillStyle = color; ctx.fill();
+}
+
+/* ======================== TAB 2: MAGNETICS & STEINMETZ ======================== */
+const MATS = {
+  pc40:    { name:'PC40',    mu_r:2300, Bsat:0.39, k:2.5e-6, alpha:1.46, beta:2.75 },
+  pc95:    { name:'PC95',    mu_r:3300, Bsat:0.41, k:1.9e-6, alpha:1.38, beta:2.65 },
+  n87:     { name:'N87',     mu_r:2200, Bsat:0.39, k:2.2e-6, alpha:1.42, beta:2.70 },
+  sendust: { name:'Sendust', mu_r:60,   Bsat:1.00, k:8.5e-6, alpha:1.52, beta:2.15 }
+};
+
+function drawMag() {
+  const mat = MATS[$('t2Mat').value];
+  const N = parseFloat($('s2N').value);
+  const Ae_mm2 = parseFloat($('s2Ae').value);
+  const lg_mm = parseFloat($('s2Lg').value);
+  const f_kHz = parseFloat($('s2F').value);
+  const Idc = parseFloat($('s2Idc').value);
+  const dI = parseFloat($('s2Di').value);
+
+  $('v2N').textContent = N.toFixed(0);
+  $('v2Ae').textContent = Ae_mm2.toFixed(0);
+  $('v2Lg').textContent = lg_mm.toFixed(2);
+  $('v2F').textContent = f_kHz.toFixed(0);
+  $('v2Idc').textContent = Idc.toFixed(1);
+  $('v2Di').textContent = dI.toFixed(1);
+
+  const mu0 = 4 * Math.PI * 1e-7;
+  const Ae = Ae_mm2 * 1e-6;
+  const le = 0.075; // 75 mm typical ETD/PQ magnetic path length
+  const Ve = Ae * le; // m^3
+  const lg = lg_mm * 1e-3;
+
+  const Rc = le / (mu0 * mat.mu_r * Ae);
+  const Rg = lg / (mu0 * Ae);
+  const Rtot = Rc + Rg;
+  const L_H = (N * N) / Rtot;
+  const L_uH = L_H * 1e6;
+
+  const Ipk = Idc + 0.5 * dI;
+  const Bdc = (L_H * Idc) / (N * Ae);
+  const Bpk = (L_H * Ipk) / (N * Ae);
+  const Bac = (L_H * 0.5 * dI) / (N * Ae); // half peak-to-peak flux density (T)
+
+  // Steinmetz Pv in W/m^3 -> convert using calibrated f in kHz and B in mT
+  function calcPv_kWm3(f_khz, b_T) {
+    const b_mT = Math.max(b_T * 1000, 0.1);
+    return mat.k * Math.pow(f_khz, mat.alpha) * Math.pow(b_mT, mat.beta); // kW/m^3
+  }
+  const Pv_kWm3 = calcPv_kWm3(f_kHz, Bac);
+  const Pcore = Pv_kWm3 * 1000 * Ve; // W
+
+  // Copper loss estimate (MLT ~ 60mm, wire area scaled by N, skin/proximity factor)
+  const rho = 2.1e-8; // hot copper ~100C
+  const mlt = 0.060;
+  const Aw_avail = 90e-6 * 0.40; // window fill Ku=0.40
+  const A_wire = Aw_avail / Math.max(N, 1);
+  const Rdc = rho * N * mlt / A_wire;
+  const Fr = 1.0 + 0.12 * Math.sqrt(f_kHz / 100);
+  const Irms_ac = dI / (2 * Math.sqrt(3));
+  const Pcu = Idc * Idc * Rdc + Irms_ac * Irms_ac * Rdc * Fr;
+
+  const sat = Bpk >= mat.Bsat;
+  $('k2L').textContent = L_uH.toFixed(1) + ' μH';
+  $('k2Bpk').textContent = (Bpk * 1000).toFixed(0) + ' mT' + (sat ? ' (饱和!)' : ' (安全)');
+  $('k2Bpk').className = 'kpi-v ' + (sat ? 'bad' : 'ok');
+  $('k2Bac').textContent = (Bac * 1000).toFixed(1) + ' mT';
+  $('k2Loss').textContent = Pcore.toFixed(2) + 'W / ' + Pcu.toFixed(2) + 'W';
+
+  const cv = $('cv2'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left: Sheared B-H curve
+  const lx = 48, ly = 28, lw = 310, lh = 274;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(lx, ly, lw, lh);
+  const Hmax = Math.max(1200, (N * Ipk / le) * 1.35);
+  const BmaxPlot = mat.Bsat * 1.25;
+
+  // B_sat line
+  const ySat = ly + lh - (mat.Bsat / BmaxPlot) * lh;
+  ctx.beginPath(); ctx.moveTo(lx, ySat); ctx.lineTo(lx + lw, ySat);
+  ctx.strokeStyle = '#f87171'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#f87171'; ctx.font = '10.5px sans-serif';
+  ctx.fillText('B_sat = ' + (mat.Bsat*1000).toFixed(0) + ' mT', lx + 8, ySat - 5);
+
+  // Sheared B-H curve: B(H) = Bsat * tanh(mu_eff * mu0 * H / Bsat)
+  const mu_eff = (le / (Rtot * mu0 * Ae));
+  ctx.beginPath();
+  for (let px = 0; px <= lw; px += 2) {
+    const Hval = (px / lw) * Hmax;
+    const Bval = mat.Bsat * Math.tanh((mu0 * mu_eff * Hval) / mat.Bsat);
+    const y = ly + lh - (Bval / BmaxPlot) * lh;
+    if (px === 0) ctx.moveTo(lx + px, y); else ctx.lineTo(lx + px, y);
+  }
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.5; ctx.stroke();
+
+  // Operating point (DC + pk)
+  const Hdc = N * Idc / le, Hpk = N * Ipk / le;
+  const BdcPlot = Math.min(Bdc, BmaxPlot * 0.98);
+  const BpkPlot = Math.min(Bpk, BmaxPlot * 0.98);
+  const xDc = lx + Math.min(Hdc / Hmax, 1) * lw, yDc = ly + lh - (BdcPlot / BmaxPlot) * lh;
+  const xPk = lx + Math.min(Hpk / Hmax, 1) * lw, yPk = ly + lh - (BpkPlot / BmaxPlot) * lh;
+  ctx.fillStyle = '#34d399'; ctx.beginPath(); ctx.arc(xDc, yDc, 5, 0, 2*Math.PI); ctx.fill();
+  ctx.fillStyle = sat ? '#f87171' : '#f59e0b'; ctx.beginPath(); ctx.arc(xPk, yPk, 5.5, 0, 2*Math.PI); ctx.fill();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px sans-serif';
+  ctx.fillText('气隙剪切 B-H 特性与直流偏置/峰值点', lx + 4, ly - 9);
+
+  // Right: Core Loss vs Copper Loss vs B_ac sweep
+  const rx = 415, ry = 28, rw = 320, rh = 274;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry, rw, rh);
+  const BswMax = Math.max(0.18, Bac * 1.8);
+  const lossRef = Math.max(3.0, (Pcore + Pcu) * 1.6);
+
+  function plotLossCurve(fn, col, w) {
+    ctx.beginPath();
+    for (let px = 4; px <= rw; px += 3) {
+      const b = (px / rw) * BswMax;
+      const p = Math.min(fn(b), lossRef);
+      const y = ry + rh - (p / lossRef) * rh;
+      if (px === 4) ctx.moveTo(rx + px, y); else ctx.lineTo(rx + px, y);
+    }
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+  }
+  const PcoreFn = b => calcPv_kWm3(f_kHz, b) * 1000 * Ve;
+  const PcuFn = b => Pcu * Math.pow(Math.max(Bac, 0.005) / Math.max(b, 0.005), 2);
+  plotLossCurve(PcoreFn, '#f59e0b', 2);
+  plotLossCurve(PcuFn, '#34d399', 2);
+  plotLossCurve(b => PcoreFn(b) + PcuFn(b), '#a78bfa', 2.6);
+
+  // Current Bac marker
+  const xBac = rx + Math.min(Bac / BswMax, 1) * rw;
+  ctx.beginPath(); ctx.moveTo(xBac, ry); ctx.lineTo(xBac, ry + rh);
+  ctx.strokeStyle = '#22d3ee'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px sans-serif';
+  ctx.fillText('Steinmetz 铁损 vs 铜损随 B_ac 权衡曲线 (W)', rx + 4, ry - 9);
+}
+
+/* ======================== TAB 3: BOOST PFC SHAPING ======================== */
+function drawPfc() {
+  const Vac = parseFloat($('s3Vac').value);
+  const Vdc = parseFloat($('s3Vdc').value);
+  const Po = parseFloat($('s3Po').value);
+  const L_uH = parseFloat($('s3L').value);
+  const phiDeg = parseFloat($('s3Phi').value);
+  const h3Pct = parseFloat($('s3H3').value);
+
+  $('v3Vac').textContent = Vac.toFixed(0);
+  $('v3Vdc').textContent = Vdc.toFixed(0);
+  $('v3Po').textContent = Po.toFixed(0);
+  $('v3L').textContent = L_uH.toFixed(0);
+  $('v3Phi').textContent = phiDeg.toFixed(1) + '°';
+  $('v3H3').textContent = h3Pct.toFixed(1) + '%';
+
+  const Vpk = Vac * Math.SQRT2;
+  const eta = 0.96;
+  const I1_rms = Po / (eta * Vac);
+  const I1_pk = I1_rms * Math.SQRT2;
+  const fsw = 65000; // 65 kHz typical Boost PFC
+  const L = L_uH * 1e-6;
+
+  // Harmonics model: 3rd from 2*f_line bus ripple, 5th/7th/9th from zero-crossing cusp
+  const h3 = h3Pct / 100;
+  const h5 = 0.008 + (phiDeg / 15) * 0.055;
+  const h7 = 0.004 + (phiDeg / 15) * 0.032;
+  const h9 = 0.002 + (phiDeg / 15) * 0.018;
+  const thd = Math.sqrt(h3*h3 + h5*h5 + h7*h7 + h9*h9);
+  const dpf = Math.cos(phiDeg * Math.PI / 180);
+  const pf = dpf / Math.sqrt(1 + thd * thd);
+
+  // Max ripple at |v_in| = Vdc / 2 (or Vpk if Vpk < Vdc/2)
+  const vRippleMax = Math.min(Vpk, Vdc * 0.5);
+  const dAtMaxRip = Math.max(0, 1 - vRippleMax / Vdc);
+  const dI_max = (vRippleMax * dAtMaxRip) / (L * fsw);
+  const dMin = Math.max(0, 1 - Vpk / Vdc);
+  const Ipk_total = I1_pk * (1 + h3 + h5) + 0.5 * ((Vpk * dMin) / (L * fsw));
+
+  $('k3Pf').textContent = pf.toFixed(4);
+  $('k3Pf').className = 'kpi-v ' + (pf >= 0.98 ? 'ok' : (pf >= 0.95 ? '' : 'bad'));
+  $('k3Thd').textContent = (thd * 100).toFixed(1) + '%';
+  $('k3Thd').className = 'kpi-v ' + (thd <= 0.08 ? 'ok' : 'bad');
+  $('k3Ipk').textContent = Ipk_total.toFixed(1) + ' A';
+  $('k3Duty').textContent = (dMin * 100).toFixed(0) + '% – 100%';
+
+  const cv = $('cv3'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left: AC Voltage & Shaped Current over 1 line cycle (20 ms, 50 Hz)
+  const lx = 44, ly = 28, lw = 415, lh = 274;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(lx, ly, lw, lh);
+  const midY = ly + lh / 2;
+  ctx.beginPath(); ctx.moveTo(lx, midY); ctx.lineTo(lx + lw, midY); ctx.strokeStyle = '#334155'; ctx.stroke();
+
+  const phi = phiDeg * Math.PI / 180;
+  const maxIplot = Math.max(Ipk_total * 1.18, 4);
+  const scI = (lh * 0.44) / maxIplot;
+  const scV = (lh * 0.40) / Vpk;
+
+  // High-frequency switching ripple envelope (green shaded band)
+  ctx.beginPath();
+  for (let px = 0; px <= lw; px += 3) {
+    const wt = (px / lw) * 2 * Math.PI;
+    const vin = Vpk * Math.sin(wt);
+    const d = Math.max(0, 1 - Math.abs(vin) / Vdc);
+    const rip = 0.5 * (Math.abs(vin) * d) / (L * fsw);
+    const iAvg = I1_pk * (Math.sin(wt + phi) - h3 * Math.sin(3*wt) + h5 * Math.sin(5*wt) - h7 * Math.sin(7*wt));
+    const y = midY - (iAvg + rip) * scI;
+    if (px === 0) ctx.moveTo(lx + px, y); else ctx.lineTo(lx + px, y);
+  }
+  for (let px = lw; px >= 0; px -= 3) {
+    const wt = (px / lw) * 2 * Math.PI;
+    const vin = Vpk * Math.sin(wt);
+    const d = Math.max(0, 1 - Math.abs(vin) / Vdc);
+    const rip = 0.5 * (Math.abs(vin) * d) / (L * fsw);
+    const iAvg = I1_pk * (Math.sin(wt + phi) - h3 * Math.sin(3*wt) + h5 * Math.sin(5*wt) - h7 * Math.sin(7*wt));
+    const y = midY - (iAvg - rip) * scI;
+    ctx.lineTo(lx + px, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(52,211,153,0.18)'; ctx.fill();
+
+  // Grid voltage
+  ctx.beginPath();
+  for (let px = 0; px <= lw; px += 2) {
+    const wt = (px / lw) * 2 * Math.PI;
+    const y = midY - Vpk * Math.sin(wt) * scV;
+    if (px === 0) ctx.moveTo(lx + px, y); else ctx.lineTo(lx + px, y);
+  }
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+
+  // Shaped AC current
+  ctx.beginPath();
+  for (let px = 0; px <= lw; px += 2) {
+    const wt = (px / lw) * 2 * Math.PI;
+    const iAvg = I1_pk * (Math.sin(wt + phi) - h3 * Math.sin(3*wt) + h5 * Math.sin(5*wt) - h7 * Math.sin(7*wt));
+    const y = midY - iAvg * scI;
+    if (px === 0) ctx.moveTo(lx + px, y); else ctx.lineTo(lx + px, y);
+  }
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px sans-serif';
+  ctx.fillText('工频整周期 (20 ms) 电网电压与 PFC 整形电流波形', lx + 4, ly - 9);
+
+  // Right: Harmonic spectrum bar chart
+  const rx = 485, ry = 28, rw = 250, rh = 274;
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(rx, ry, rw, rh);
+  const harms = [
+    { lbl: '1st', val: 100, col: '#22d3ee' },
+    { lbl: '3rd', val: h3 * 100, col: '#a78bfa' },
+    { lbl: '5th', val: h5 * 100, col: '#a78bfa' },
+    { lbl: '7th', val: h7 * 100, col: '#a78bfa' },
+    { lbl: '9th', val: h9 * 100, col: '#a78bfa' }
+  ];
+  const bw = 32, gap = 16;
+  harms.forEach((h, i) => {
+    const bx = rx + 16 + i * (bw + gap);
+    const bh = Math.min(h.val / 100, 1) * (rh - 38);
+    const by = ry + rh - 22 - bh;
+    ctx.fillStyle = h.col;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '10px ui-monospace,monospace';
+    ctx.fillText(h.val.toFixed(1) + '%', bx, by - 5);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(h.lbl, bx + 5, ry + rh - 7);
+  });
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px sans-serif';
+  ctx.fillText('输入电流奇次谐波谱 (基波=100%)', rx + 4, ry - 9);
+}
+
+['s1Th','s1Id','s1Iq','s1Vdc','s1Mod'].forEach(id => $(id).addEventListener('input', drawFoc));
+['t2Mat','s2N','s2Ae','s2Lg','s2F','s2Idc','s2Di'].forEach(id => $(id).addEventListener('input', drawMag));
+['s3Vac','s3Vdc','s3Po','s3L','s3Phi','s3H3'].forEach(id => $(id).addEventListener('input', drawPfc));
+
+drawFoc();
+</script>
+</body>
+</html>

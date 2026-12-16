@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>射频 Smith 圆图、Friis 噪声与高速 ADC 交互实验室 | K-System</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-2: #192340;
+    --border: #263459;
+    --text: #e6ecf8;
+    --muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #a78bfa;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --canvas-bg: #090e1c;
+    --grid: rgba(148, 163, 184, 0.16);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --border: #d7e0ee;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #7c3aed;
+    --good: #059669;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --canvas-bg: #ffffff;
+    --grid: rgba(15, 23, 42, 0.1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 1.22rem; letter-spacing: 0.2px; }
+  header .sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 24px 0;
+    max-width: 1320px;
+    margin: 0 auto;
+  }
+  .tab {
+    padding: 9px 16px;
+    border-radius: 10px 10px 0 0;
+    border: 1px solid var(--border);
+    border-bottom: none;
+    background: var(--panel-2);
+    color: var(--muted);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  .tab.active {
+    background: var(--panel);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  main {
+    max-width: 1320px;
+    margin: 0 auto 36px;
+    padding: 0 24px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 0 12px 12px 12px;
+    padding: 20px;
+  }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 350px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .ctrl-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .ctrl-box h3 {
+    margin: 0 0 10px;
+    font-size: 0.95rem;
+    color: var(--accent);
+  }
+  .ctrl {
+    margin-bottom: 11px;
+  }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.83rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .ctrl label strong { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  select {
+    width: 100%;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 0.85rem;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .metric {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .metric .k { font-size: 0.74rem; color: var(--muted); }
+  .metric .v {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin-top: 2px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .good { color: var(--good); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .accent { color: var(--accent); }
+  .accent2 { color: var(--accent-2); }
+  canvas {
+    width: 100%;
+    display: block;
+    background: var(--canvas-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .note {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--accent);
+    background: var(--panel-2);
+    border-radius: 0 8px 8px 0;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .note b { color: var(--text); }
+  .row-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pill {
+    font-size: 0.78rem;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .pill:hover { border-color: var(--accent); color: var(--accent); }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.83rem;
+    color: var(--text);
+    margin: 8px 0;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>射频 Smith 圆图、Friis 噪声级联与高速 ADC 交互实验室</h1>
+    <div class="sub">K-System EE Capstone Livebook · KP 115–119（传输线匹配 / LNA 噪声 / EMC 辐射 / SAR &amp; Σ-Δ ADC / PCB 混合信号）</div>
+  </div>
+  <div style="display:flex;gap:8px;">
+    <button class="btn" id="themeBtn">切换浅色 / 深色</button>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="smith">1. Smith 圆图与 L 型阻抗匹配 (KP 115)</button>
+  <button class="tab" data-tab="adc">2. SAR / Σ-Δ ADC 量化与 ENOB 频谱仪 (KP 118–119)</button>
+  <button class="tab" data-tab="friis">3. Friis 噪声级联与 EMC 共模辐射 (KP 116–117)</button>
+</div>
+
+<main>
+  <div class="card">
+    <!-- ==================== TAB 1: SMITH CHART ==================== -->
+    <section class="pane active" id="pane-smith">
+      <div class="grid-2">
+        <div class="ctrl-box">
+          <h3>负载与传输线参数（支持点击圆图设负载）</h3>
+          <div class="ctrl">
+            <label>特性阻抗 Z₀ <strong id="val-z0">50 Ω</strong></label>
+            <select id="sel-z0">
+              <option value="50" selected>50 Ω（射频/微波标准）</option>
+              <option value="75">75 Ω（视频/有线电视）</option>
+              <option value="100">100 Ω（高速差分对）</option>
+            </select>
+          </div>
+          <div class="ctrl">
+            <label>负载电阻 R<sub>L</sub> <strong id="val-rl">25 Ω</strong></label>
+            <input type="range" id="sl-rl" min="5" max="250" step="1" value="25" />
+          </div>
+          <div class="ctrl">
+            <label>负载电抗 X<sub>L</sub> <strong id="val-xl">+35 Ω</strong></label>
+            <input type="range" id="sl-xl" min="-180" max="180" step="1" value="35" />
+          </div>
+          <div class="ctrl">
+            <label>工作频率 f <strong id="val-rf">2.40 GHz</strong></label>
+            <input type="range" id="sl-rf" min="0.1" max="6.0" step="0.05" value="2.4" />
+          </div>
+          <div class="ctrl">
+            <label>传输线电长度 l / λ <strong id="val-len">0.000 λ</strong></label>
+            <input type="range" id="sl-len" min="0" max="0.5" step="0.005" value="0" />
+          </div>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-admit" checked /> 显示等电导圆 (g = 1 紫虚线)
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="chk-lmatch" checked /> 自动计算并绘制 L 型匹配轨迹
+          </label>
+          <div class="row-btns">
+            <button class="pill" data-preset="25,35">典型天线 (25+j35 Ω)</button>
+            <button class="pill" data-preset="120,-60">高阻容性 (120−j60 Ω)</button>
+            <button class="pill" data-preset="15,-40">低阻芯片 (15−j40 Ω)</button>
+            <button class="pill" data-preset="50,0">完美匹配 (50 Ω)</button>
+          </div>
+          <div class="note" id="smith-match-box" style="margin-top:12px;"></div>
+        </div>
+
+        <div>
+          <div class="metrics">
+            <div class="metric"><div class="k">反射系数 |Γ| &amp; 相位</div><div class="v accent" id="m-gamma">--</div></div>
+            <div class="metric"><div class="k">驻波比 VSWR</div><div class="v warn" id="m-vswr">--</div></div>
+            <div class="metric"><div class="k">回波损耗 RL (−S₁₁)</div><div class="v good" id="m-rl">--</div></div>
+            <div class="metric"><div class="k">失配损耗 ML</div><div class="v accent2" id="m-ml">--</div></div>
+            <div class="metric"><div class="k">输入端归一化阻抗 z<sub>in</sub></div><div class="v" id="m-zin">--</div></div>
+          </div>
+          <canvas id="cv-smith" width="760" height="580" style="cursor:crosshair;"></canvas>
+          <div class="note">
+            <b>物理直觉：</b>Smith 圆图将右半复阻抗平面 Re(z) ≥ 0 共形映射到单位圆 |Γ| ≤ 1 内。沿无耗传输线向源端移动长度 l 时，|Γ| 恒定，相角顺时针旋转 4π(l/λ)；L 型匹配通过“串联电抗沿等电阻圆 r 移动 + 并联电纳沿等电导圆 g 移动”将任意失配负载拉回圆心 z = 1 + j0。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: ADC SPECTRUM & ENOB ==================== -->
+    <section class="pane" id="pane-adc">
+      <div class="grid-2">
+        <div class="ctrl-box">
+          <h3>ADC 架构、量化与时钟抖动参数</h3>
+          <div class="ctrl">
+            <label>ADC 架构</label>
+            <select id="sel-adc-arch">
+              <option value="sar">SAR 逐次逼近型 ADC（白量化噪声）</option>
+              <option value="sd1">1 阶 Σ-Δ 调制器（+20 dB/dec 噪声整形）</option>
+              <option value="sd2" selected>2 阶 Σ-Δ 调制器（+40 dB/dec 噪声整形）</option>
+            </select>
+          </div>
+          <div class="ctrl">
+            <label>量化器位数 N <strong id="val-nbits">10 bit</strong></label>
+            <input type="range" id="sl-nbits" min="1" max="16" step="1" value="10" />
+          </div>
+          <div class="ctrl">
+            <label>过采样率 OSR = f<sub>s</sub> / (2 f<sub>B</sub>) <strong id="val-osr">16×</strong></label>
+            <input type="range" id="sl-osr" min="1" max="64" step="1" value="16" />
+          </div>
+          <div class="ctrl">
+            <label>采样率 f<sub>s</sub> <strong id="val-fs">10.0 MSPS</strong></label>
+            <input type="range" id="sl-fs" min="1" max="200" step="1" value="10" />
+          </div>
+          <div class="ctrl">
+            <label>时钟孔径抖动 t<sub>j</sub> <strong id="val-jitter">2.0 ps</strong></label>
+            <input type="range" id="sl-jitter" min="0" max="50" step="0.5" value="2" />
+          </div>
+          <div class="ctrl">
+            <label>模拟前端 + PCB 寄生热噪声 <strong id="val-noise">40 μV<sub>rms</sub></strong></label>
+            <input type="range" id="sl-noise" min="0" max="500" step="10" value="40" />
+          </div>
+          <div class="row-btns">
+            <button class="pill" data-adc="sar,12,1,10,1,30">12-bit SAR 基准</button>
+            <button class="pill" data-adc="sd2,1,32,20,2,20">1-bit 2阶 Σ-Δ 音频</button>
+            <button class="pill" data-adc="sar,14,1,100,25,50">高速时钟抖动受限</button>
+          </div>
+          <div class="note" id="adc-diag" style="margin-top:12px;"></div>
+        </div>
+
+        <div>
+          <div class="metrics">
+            <div class="metric"><div class="k">实测带内 SNDR</div><div class="v accent" id="m-sndr">--</div></div>
+            <div class="metric"><div class="k">有效位数 ENOB</div><div class="v good" id="m-enob">--</div></div>
+            <div class="metric"><div class="k">抖动极限 SNR<sub>jitter</sub></div><div class="v warn" id="m-snr-jit">--</div></div>
+            <div class="metric"><div class="k">信号通带 f<sub>B</sub></div><div class="v accent2" id="m-fb">--</div></div>
+            <div class="metric"><div class="k">理论理想 SNR</div><div class="v" id="m-snr-ideal">--</div></div>
+          </div>
+          <canvas id="cv-adc" width="760" height="470"></canvas>
+          <div class="note">
+            <b>频谱解析：</b>实线为 2048 点 Hann 窗实时 FFT 功率谱（dBFS），绿色阴影区为数字抽取滤波器保留的信号通带 [0, f<sub>B</sub>]。在 Σ-Δ 架构中，即使仅用 1-bit 量化器，高阶环路噪声传输函数 NTF(z) = (1 − z<sup>−1</sup>)<sup>L</sup> 也能将绝大部分量化噪声推向高频带外，经数字滤波后获得远超 N 位的 ENOB。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: FRIIS & EMC ==================== -->
+    <section class="pane" id="pane-friis">
+      <div class="grid-2">
+        <div class="ctrl-box">
+          <h3>射频接收机三级级联 (Friis 公式)</h3>
+          <div class="ctrl">
+            <label>第 1 级 LNA 增益 G₁ <strong id="val-g1">18 dB</strong></label>
+            <input type="range" id="sl-g1" min="0" max="30" step="1" value="18" />
+          </div>
+          <div class="ctrl">
+            <label>第 1 级 LNA 噪声系数 NF₁ <strong id="val-nf1">1.5 dB</strong></label>
+            <input type="range" id="sl-nf1" min="0.3" max="8.0" step="0.1" value="1.5" />
+          </div>
+          <div class="ctrl">
+            <label>第 2 级 混频器增益 G₂ <strong id="val-g2">-6 dB</strong></label>
+            <input type="range" id="sl-g2" min="-12" max="15" step="1" value="-6" />
+          </div>
+          <div class="ctrl">
+            <label>第 2 级 混频器噪声系数 NF₂ <strong id="val-nf2">10.0 dB</strong></label>
+            <input type="range" id="sl-nf2" min="2" max="18" step="0.5" value="10" />
+          </div>
+          <div class="ctrl">
+            <label>第 3 级 中频放大 NF₃ <strong id="val-nf3">6.0 dB</strong></label>
+            <input type="range" id="sl-nf3" min="1" max="15" step="0.5" value="6" />
+          </div>
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+          <h3>EMC 共模电缆辐射估算 (3 m 法)</h3>
+          <div class="ctrl">
+            <label>共模电流 I<sub>CM</sub> <strong id="val-icm">15 μA</strong></label>
+            <input type="range" id="sl-icm" min="1" max="100" step="1" value="15" />
+          </div>
+          <div class="ctrl">
+            <label>干扰频率 f<sub>EMI</sub> <strong id="val-femi">100 MHz</strong></label>
+            <input type="range" id="sl-femi" min="30" max="500" step="5" value="100" />
+          </div>
+          <div class="ctrl">
+            <label>外接电缆长度 L <strong id="val-lcab">1.0 m</strong></label>
+            <input type="range" id="sl-lcab" min="0.2" max="3.0" step="0.1" value="1.0" />
+          </div>
+        </div>
+
+        <div>
+          <div class="metrics">
+            <div class="metric"><div class="k">系统总噪声系数 NF<sub>tot</sub></div><div class="v accent" id="m-nftot">--</div></div>
+            <div class="metric"><div class="k">等效噪声温度 T<sub>e</sub></div><div class="v good" id="m-te">--</div></div>
+            <div class="metric"><div class="k">1 MHz 带宽底噪 (MDS)</div><div class="v accent2" id="m-mds">--</div></div>
+            <div class="metric"><div class="k">3m 处共模辐射场强</div><div class="v warn" id="m-ecm">--</div></div>
+            <div class="metric"><div class="k">FCC Class B 限值判定</div><div class="v" id="m-fcc">--</div></div>
+          </div>
+          <canvas id="cv-friis" width="760" height="470"></canvas>
+          <div class="note">
+            <b>系统洞见：</b>Friis 公式 F<sub>tot</sub> = F₁ + (F₂−1)/G₁ + (F₃−1)/(G₁G₂) 揭示为何天线后第一级必须放低噪声、高增益 LNA；而在 EMC 测试中，仅 <b>15 μA</b> 的 100 MHz 共模电流流过 1 m 电缆，在 3 m 处即可产生约 <b>42 dBμV/m</b> 辐射场强，逼近 FCC Class B 限值（43.5 dBμV/m）！
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  // Theme toggle
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    document.body.classList.toggle('light');
+    drawSmith();
+    drawADC();
+    drawFriis();
+  });
+
+  // Tabs
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('pane-' + btn.dataset.tab).classList.add('active');
+      if (btn.dataset.tab === 'smith') drawSmith();
+      if (btn.dataset.tab === 'adc') drawADC();
+      if (btn.dataset.tab === 'friis') drawFriis();
+    });
+  });
+
+  function cssVar(name) {
+    return getComputedStyle(document.body).getPropertyValue(name).trim();
+  }
+
+  // ==================== 1. SMITH CHART ENGINE ====================
+  const cvSmith = document.getElementById('cv-smith');
+  const ctxS = cvSmith.getContext('2d');
+  const selZ0 = document.getElementById('sel-z0');
+  const slRL = document.getElementById('sl-rl');
+  const slXL = document.getElementById('sl-xl');
+  const slRF = document.getElementById('sl-rf');
+  const slLen = document.getElementById('sl-len');
+  const chkAdmit = document.getElementById('chk-admit');
+  const chkLmatch = document.getElementById('chk-lmatch');
+
+  function cDiv(ar, ai, br, bi) {
+    const d = br * br + bi * bi || 1e-12;
+    return [(ar * br + ai * bi) / d, (ai * br - ar * bi) / d];
+  }
+  function zToGamma(r, x) {
+    return cDiv(r - 1, x, r + 1, x);
+  }
+  function gammaToZ(gr, gi) {
+    return cDiv(1 + gr, gi, 1 - gr, -gi);
+  }
+
+  function computeLMatch(r, x, Z0, freqHz) {
+    const w = 2 * Math.PI * freqHz;
+    // Normalized z = r + j x
+    if (Math.abs(r - 1) < 0.02 && Math.abs(x) < 0.02) {
+      return { topology: '已匹配', detail: '负载已处于 50 Ω 中心附近，无需外加匹配网络。', path1: [], path2: [] };
+    }
+    const fmtLC = (Xval, isShunt) => {
+      if (!isShunt) {
+        if (Xval > 0) return `串联电感 L = ${(Xval / w * 1e9).toFixed(2)} nH`;
+        return `串联电容 C = ${(-1 / (w * Xval) * 1e12).toFixed(2)} pF`;
+      } else {
+        // Xval is susceptance B (S)
+        if (Xval > 0) return `并联电容 C = ${(Xval / w * 1e12).toFixed(2)} pF`;
+        return `并联电感 L = ${(-1 / (w * Xval) * 1e9).toFixed(2)} nH`;
+      }
+    };
+
+    if (r >= 1.0) {
+      // Shunt element across load first (move along constant g or to r=1? Actually for R_L > Z0: shunt B across load brings Re(Z) down to Z0)
+      const Yden = r * r + x * x;
+      const g = r / Yden;
+      const b = -x / Yden;
+      // Target g + j(b + b_shunt) such that Re(1 / (g + j b_tot)) = 1 => g / (g^2 + b_tot^2) = 1 => b_tot = +sqrt(g*(1-g))
+      const b_tot = Math.sqrt(Math.max(0, g * (1 - g)));
+      const b_shunt = b_tot - b; // normalized
+      // Resulting impedance after shunt: z1 = 1 - j*(b_tot/g)
+      const x1 = -b_tot / g;
+      const x_ser = -x1; // series reactance to cancel x1
+      const path1 = [];
+      for (let i = 0; i <= 30; i++) {
+        const bi = b + (b_shunt * i) / 30;
+        const [zr, zi] = cDiv(1, 0, g, bi);
+        path1.push(zToGamma(zr, zi));
+      }
+      const path2 = [];
+      for (let i = 0; i <= 30; i++) {
+        const xi = x1 + (x_ser * i) / 30;
+        path2.push(zToGamma(1, xi));
+      }
+      return {
+        topology: '高阻 L 型（负载侧并联 → 源侧串联）',
+        detail: `① ${fmtLC(b_shunt / Z0, true)}；② ${fmtLC(x_ser * Z0, false)}`,
+        path1, path2
+      };
+    } else {
+      // R_L < Z0: Series reactance first to reach g = 1 circle: r / (r^2 + x_tot^2) = 1 => x_tot = sqrt(r*(1-r))
+      const x_tot = Math.sqrt(Math.max(0, r * (1 - r)));
+      const x_ser = x_tot - x;
+      // Admittance at (r + j x_tot): g = 1, b1 = -x_tot / r
+      const b1 = -x_tot / r;
+      const b_shunt = -b1;
+      const path1 = [];
+      for (let i = 0; i <= 30; i++) {
+        const xi = x + (x_ser * i) / 30;
+        path1.push(zToGamma(r, xi));
+      }
+      const path2 = [];
+      for (let i = 0; i <= 30; i++) {
+        const bi = b1 + (b_shunt * i) / 30;
+        const [zr, zi] = cDiv(1, 0, 1, bi);
+        path2.push(zToGamma(zr, zi));
+      }
+      return {
+        topology: '低阻 L 型（负载侧串联 → 源侧并联）',
+        detail: `① ${fmtLC(x_ser * Z0, false)}；② ${fmtLC(b_shunt / Z0, true)}`,
+        path1, path2
+      };
+    }
+  }
+
+  function drawSmith() {
+    const Z0 = parseFloat(selZ0.value);
+    const RL = parseFloat(slRL.value);
+    const XL = parseFloat(slXL.value);
+    const fGHz = parseFloat(slRF.value);
+    const lenLam = parseFloat(slLen.value);
+
+    document.getElementById('val-z0').textContent = Z0 + ' Ω';
+    document.getElementById('val-rl').textContent = RL + ' Ω';
+    document.getElementById('val-xl').textContent = (XL >= 0 ? '+' : '') + XL + ' Ω';
+    document.getElementById('val-rf').textContent = fGHz.toFixed(2) + ' GHz';
+    document.getElementById('val-len').textContent = lenLam.toFixed(3) + ' λ';
+
+    const r = RL / Z0;
+    const x = XL / Z0;
+    const [gr0, gi0] = zToGamma(r, x);
+    // Rotate along transmission line toward generator: angle -4*pi*lenLam
+    const rot = -4 * Math.PI * lenLam;
+    const gr = gr0 * Math.cos(rot) - gi0 * Math.sin(rot);
+    const gi = gr0 * Math.sin(rot) + gi0 * Math.cos(rot);
+    const [rin, xin] = gammaToZ(gr, gi);
+
+    const mag = Math.min(0.9999, Math.hypot(gr, gi));
+    const angDeg = Math.atan2(gi, gr) * 180 / Math.PI;
+    const vswr = (1 + mag) / (1 - mag);
+    const rlDb = mag < 1e-5 ? 99.9 : -20 * Math.log10(mag);
+    const mlDb = -10 * Math.log10(Math.max(1e-6, 1 - mag * mag));
+
+    document.getElementById('m-gamma').textContent = `${mag.toFixed(3)} ∠ ${angDeg.toFixed(1)}°`;
+    document.getElementById('m-vswr').textContent = vswr > 50 ? '>50 : 1' : `${vswr.toFixed(2)} : 1`;
+    document.getElementById('m-rl').textContent = `${rlDb.toFixed(2)} dB`;
+    document.getElementById('m-ml').textContent = `${mlDb.toFixed(2)} dB`;
+    document.getElementById('m-zin').textContent = `${rin.toFixed(2)} ${xin >= 0 ? '+' : '−'} j${Math.abs(xin).toFixed(2)}`;
+
+    const W = cvSmith.width, H = cvSmith.height;
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.43;
+
+    ctxS.clearRect(0, 0, W, H);
+    ctxS.fillStyle = cssVar('--canvas-bg');
+    ctxS.fillRect(0, 0, W, H);
+
+    // Clip to unit circle for interior grids
+    ctxS.save();
+    ctxS.beginPath();
+    ctxS.arc(cx, cy, R, 0, Math.PI * 2);
+    ctxS.clip();
+
+    // Constant resistance circles
+    const rVals = [0.2, 0.5, 1, 2, 5];
+    rVals.forEach(rv => {
+      const rc = R / (1 + rv);
+      const xc = cx + (rv / (1 + rv)) * R;
+      ctxS.beginPath();
+      ctxS.arc(xc, cy, rc, 0, Math.PI * 2);
+      ctxS.strokeStyle = rv === 1 ? 'rgba(56, 189, 248, 0.55)' : cssVar('--grid');
+      ctxS.lineWidth = rv === 1 ? 1.8 : 1;
+      ctxS.stroke();
+    });
+
+    // Constant reactance arcs
+    const xVals = [0.2, 0.5, 1, 2, 5];
+    xVals.forEach(xv => {
+      [1, -1].forEach(sgn => {
+        const rx = R / xv;
+        const yc = cy - sgn * rx;
+        ctxS.beginPath();
+        ctxS.arc(cx + R, yc, rx, 0, Math.PI * 2);
+        ctxS.strokeStyle = cssVar('--grid');
+        ctxS.lineWidth = 1;
+        ctxS.stroke();
+      });
+    });
+
+    // Optional g = 1 conductance circle
+    if (chkAdmit.checked) {
+      ctxS.save();
+      ctxS.setLineDash([5, 5]);
+      ctxS.beginPath();
+      ctxS.arc(cx - R / 2, cy, R / 2, 0, Math.PI * 2);
+      ctxS.strokeStyle = 'rgba(167, 139, 250, 0.65)';
+      ctxS.lineWidth = 1.6;
+      ctxS.stroke();
+      ctxS.restore();
+    }
+
+    // Real axis
+    ctxS.beginPath();
+    ctxS.moveTo(cx - R, cy);
+    ctxS.lineTo(cx + R, cy);
+    ctxS.strokeStyle = 'rgba(148,163,184,0.35)';
+    ctxS.lineWidth = 1.2;
+    ctxS.stroke();
+
+    // Constant VSWR circle
+    ctxS.save();
+    ctxS.setLineDash([4, 4]);
+    ctxS.beginPath();
+    ctxS.arc(cx, cy, mag * R, 0, Math.PI * 2);
+    ctxS.strokeStyle = 'rgba(251, 191, 36, 0.7)';
+    ctxS.lineWidth = 1.6;
+    ctxS.stroke();
+    ctxS.restore();
+
+    // L-match trajectory
+    const matchInfo = computeLMatch(rin, xin, Z0, fGHz * 1e9);
+    document.getElementById('smith-match-box').innerHTML =
+      `<b>L 型匹配方案（${fGHz.toFixed(2)} GHz）：</b>${matchInfo.topology}<br>${matchInfo.detail}`;
+
+    if (chkLmatch.checked && matchInfo.path1.length > 1) {
+      const drawPath = (pts, color) => {
+        ctxS.beginPath();
+        pts.forEach((p, idx) => {
+          const px = cx + p[0] * R, py = cy - p[1] * R;
+          if (idx === 0) ctxS.moveTo(px, py); else ctxS.lineTo(px, py);
+        });
+        ctxS.strokeStyle = color;
+        ctxS.lineWidth = 3;
+        ctxS.stroke();
+      };
+      drawPath(matchInfo.path1, '#fbbf24');
+      drawPath(matchInfo.path2, '#34d399');
+    }
+
+    ctxS.restore();
+
+    // Outer unit circle
+    ctxS.beginPath();
+    ctxS.arc(cx, cy, R, 0, Math.PI * 2);
+    ctxS.strokeStyle = cssVar('--accent');
+    ctxS.lineWidth = 2;
+    ctxS.stroke();
+
+    // Labels on unit circle
+    ctxS.fillStyle = cssVar('--muted');
+    ctxS.font = '12px ui-monospace, Menlo, monospace';
+    ctxS.fillText('短路 z=0', cx - R - 58, cy + 4);
+    ctxS.fillText('开路 z=∞', cx + R + 8, cy + 4);
+    ctxS.fillText('+j1 (感性)', cx - 28, cy - R - 8);
+    ctxS.fillText('−j1 (容性)', cx - 28, cy + R + 16);
+
+    // Center match dot
+    ctxS.beginPath();
+    ctxS.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctxS.fillStyle = '#34d399';
+    ctxS.fill();
+
+    // Original load dot (if transmission line > 0)
+    if (lenLam > 0.001) {
+      const lx = cx + gr0 * R, ly = cy - gi0 * R;
+      ctxS.beginPath();
+      ctxS.arc(lx, ly, 5, 0, Math.PI * 2);
+      ctxS.fillStyle = 'rgba(248,113,113,0.45)';
+      ctxS.fill();
+      ctxS.fillStyle = cssVar('--muted');
+      ctxS.fillText('zL', lx + 8, ly - 6);
+    }
+
+    // Active input/load point
+    const px = cx + gr * R, py = cy - gi * R;
+    ctxS.beginPath();
+    ctxS.arc(px, py, 7, 0, Math.PI * 2);
+    ctxS.fillStyle = '#f87171';
+    ctxS.fill();
+    ctxS.strokeStyle = '#ffffff';
+    ctxS.lineWidth = 2;
+    ctxS.stroke();
+    ctxS.fillStyle = cssVar('--text');
+    ctxS.font = 'bold 12px ui-monospace, Menlo, monospace';
+    ctxS.fillText(lenLam > 0.001 ? 'z_in' : 'z_L', px + 10, py - 8);
+  }
+
+  // Click on Smith Chart to place load impedance directly
+  cvSmith.addEventListener('click', (e) => {
+    const rect = cvSmith.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) * (cvSmith.width / rect.width);
+    const sy = (e.clientY - rect.top) * (cvSmith.height / rect.height);
+    const cx = cvSmith.width / 2, cy = cvSmith.height / 2, R = Math.min(cvSmith.width, cvSmith.height) * 0.43;
+    const gr = (sx - cx) / R, gi = -(sy - cy) / R;
+    if (gr * gr + gi * gi >= 0.96) return;
+    const [r, x] = gammaToZ(gr, gi);
+    const Z0 = parseFloat(selZ0.value);
+    slRL.value = Math.max(5, Math.min(250, Math.round(r * Z0)));
+    slXL.value = Math.max(-180, Math.min(180, Math.round(x * Z0)));
+    slLen.value = 0;
+    drawSmith();
+  });
+
+  [selZ0, slRL, slXL, slRF, slLen, chkAdmit, chkLmatch].forEach(el => el.addEventListener('input', drawSmith));
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [rl, xl] = btn.dataset.preset.split(',');
+      slRL.value = rl; slXL.value = xl; slLen.value = 0;
+      drawSmith();
+    });
+  });
+
+  // ==================== 2. ADC QUANTIZATION & FFT SPECTRUM ENGINE ====================
+  const cvADC = document.getElementById('cv-adc');
+  const ctxA = cvADC.getContext('2d');
+  const selArch = document.getElementById('sel-adc-arch');
+  const slBits = document.getElementById('sl-nbits');
+  const slOSR = document.getElementById('sl-osr');
+  const slFs = document.getElementById('sl-fs');
+  const slJit = document.getElementById('sl-jitter');
+  const slNoise = document.getElementById('sl-noise');
+
+  // In-place radix-2 Cooley-Tukey FFT
+  function fft(re, im) {
+    const N = re.length;
+    let j = 0;
+    for (let i = 0; i < N; i++) {
+      if (i < j) {
+        [re[i], re[j]] = [re[j], re[i]];
+        [im[i], im[j]] = [im[j], im[i]];
+      }
+      let m = N >> 1;
+      while (m >= 1 && j >= m) { j -= m; m >>= 1; }
+      j += m;
+    }
+    for (let len = 2; len <= N; len <<= 1) {
+      const ang = -2 * Math.PI / len;
+      const wRe = Math.cos(ang), wIm = Math.sin(ang);
+      for (let i = 0; i < N; i += len) {
+        let uRe = 1, uIm = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const p = i + k, q = p + len / 2;
+          const tRe = uRe * re[q] - uIm * im[q];
+          const tIm = uRe * im[q] + uIm * re[q];
+          re[q] = re[p] - tRe; im[q] = im[p] - tIm;
+          re[p] += tRe; im[p] += tIm;
+          const nextRe = uRe * wRe - uIm * wIm;
+          uIm = uRe * wIm + uIm * wRe;
+          uRe = nextRe;
+        }
+      }
+    }
+  }
+
+  // Deterministic pseudo-random Gaussian (Box-Muller with LCG) for repeatable spectrum
+  function makeRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (1664525 * s + 1013904223) >>> 0;
+      const u1 = Math.max(1e-7, s / 4294967296);
+      s = (1664525 * s + 1013904223) >>> 0;
+      const u2 = s / 4294967296;
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+  }
+
+  function quantize(v, bits) {
+    if (bits <= 1) return v >= 0 ? 1.0 : -1.0;
+    const levels = Math.pow(2, bits);
+    const step = 2.0 / levels;
+    const q = Math.round(v / step) * step;
+    return Math.max(-1.0, Math.min(1.0 - step, q));
+  }
+
+  function drawADC() {
+    const arch = selArch.value;
+    const bits = parseInt(slBits.value, 10);
+    const osr = parseInt(slOSR.value, 10);
+    const fsMHz = parseFloat(slFs.value);
+    const tjPs = parseFloat(slJit.value);
+    const vNoiseUv = parseFloat(slNoise.value);
+
+    document.getElementById('val-nbits').textContent = bits + ' bit';
+    document.getElementById('val-osr').textContent = osr + '×';
+    document.getElementById('val-fs').textContent = fsMHz.toFixed(1) + ' MSPS';
+    document.getElementById('val-jitter').textContent = tjPs.toFixed(1) + ' ps';
+    document.getElementById('val-noise').textContent = vNoiseUv + ' μVrms';
+
+    const N = 2048;
+    const fs = fsMHz * 1e6;
+    const fB = fs / (2 * osr);
+    // Coherent prime bin inside passband
+    const bwBin = Math.max(8, Math.floor((N / 2) / osr));
+    const sigBin = Math.max(3, Math.min(bwBin - 3, Math.floor(bwBin * 0.27) | 1));
+    const fin = (sigBin / N) * fs;
+
+    const rng = makeRng(42118);
+    const Vfs = 2.0; // +/- 1V full scale (2Vpp)
+    const sigmaNoise = (vNoiseUv * 1e-6) / (Vfs / 2);
+    const tjSec = tjPs * 1e-12;
+    const amp = arch === 'sar' ? 0.92 : 0.55; // Σ-Δ stays below overload bound
+
+    const y = new Float64Array(N);
+    let i1 = 0, i2 = 0, fb = 0;
+
+    for (let n = 0; n < N; n++) {
+      const t = n / fs + rng() * tjSec;
+      const x = amp * Math.sin(2 * Math.PI * fin * t) + rng() * sigmaNoise;
+      if (arch === 'sar') {
+        y[n] = quantize(x, bits);
+      } else if (arch === 'sd1') {
+        i1 = i1 + (x - fb);
+        fb = quantize(i1, bits);
+        y[n] = fb;
+      } else {
+        // 2nd-order CIFF/CIFB stabilized Sigma-Delta loop
+        i1 = i1 + (x - fb);
+        i2 = i2 + (0.5 * i1 - fb);
+        fb = quantize(i2, bits);
+        y[n] = fb;
+      }
+    }
+
+    // Apply Hann window and FFT
+    const re = new Float64Array(N), im = new Float64Array(N);
+    let winSum = 0;
+    for (let n = 0; n < N; n++) {
+      const w = 0.5 * (1 - Math.cos(2 * Math.PI * n / (N - 1)));
+      re[n] = y[n] * w;
+      winSum += w;
+    }
+    fft(re, im);
+
+    const half = N / 2;
+    const psd = new Float64Array(half);
+    let pSig = 0, pNoise = 0;
+    for (let k = 1; k < half; k++) {
+      const mag = (2 * Math.hypot(re[k], im[k])) / winSum;
+      const pwr = mag * mag;
+      psd[k] = 10 * Math.log10(Math.max(1e-16, pwr));
+      if (k <= bwBin) {
+        if (Math.abs(k - sigBin) <= 2) pSig += pwr;
+        else if (k >= 2) pNoise += pwr;
+      }
+    }
+    const sndr = 10 * Math.log10(Math.max(1e-12, pSig) / Math.max(1e-15, pNoise));
+    const enob = (sndr - 1.76) / 6.02;
+    const snrIdeal = 6.02 * bits + 1.76 + 10 * Math.log10(osr);
+    const snrJit = tjSec > 0 ? -20 * Math.log10(2 * Math.PI * fin * tjSec) : 160;
+
+    document.getElementById('m-sndr').textContent = `${sndr.toFixed(1)} dB`;
+    document.getElementById('m-enob').textContent = `${Math.max(0, enob).toFixed(2)} bit`;
+    document.getElementById('m-snr-jit').textContent = tjSec > 0 ? `${snrJit.toFixed(1)} dB` : '∞ (无抖动)';
+    document.getElementById('m-fb').textContent = fB >= 1e6 ? `${(fB/1e6).toFixed(2)} MHz` : `${(fB/1e3).toFixed(1)} kHz`;
+    document.getElementById('m-snr-ideal').textContent = `${snrIdeal.toFixed(1)} dB`;
+
+    let bottleneck = '量化底噪主导';
+    if (tjSec > 0 && snrJit < sndr + 6) bottleneck = '时钟孔径抖动成为瓶颈（高速采样必须用低相噪晶振/PLL）';
+    else if (vNoiseUv > 120) bottleneck = '模拟前端与 PCB 耦合热噪声主导（检查地平面与参考退耦）';
+    else if (arch !== 'sar' && osr >= 8) bottleneck = `${arch === 'sd2' ? '2阶' : '1阶'} Σ-Δ 噪声整形生效，带内 ENOB 显著突破量化器位数！`;
+    document.getElementById('adc-diag').innerHTML = `<b>性能诊断：</b>${bottleneck}<br>输入正弦 f<sub>in</sub> = ${(fin/1e3).toFixed(1)} kHz（Bin ${sigBin} / 通带截止 Bin ${bwBin}）`;
+
+    // Draw spectrum
+    const W = cvADC.width, H = cvADC.height;
+    const pad = { l: 58, r: 22, t: 24, b: 42 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+    ctxA.clearRect(0, 0, W, H);
+    ctxA.fillStyle = cssVar('--canvas-bg');
+    ctxA.fillRect(0, 0, W, H);
+
+    const minDb = -140, maxDb = 5;
+    const xOf = k => pad.l + (Math.log10(Math.max(1, k)) / Math.log10(half)) * pw;
+    const yOf = db => pad.t + ((maxDb - Math.max(minDb, Math.min(maxDb, db))) / (maxDb - minDb)) * ph;
+
+    // Passband highlight
+    const xBw = xOf(bwBin);
+    ctxA.fillStyle = 'rgba(52, 211, 153, 0.10)';
+    ctxA.fillRect(pad.l, pad.t, xBw - pad.l, ph);
+
+    // Grid horizontal
+    ctxA.font = '11px ui-monospace, Menlo, monospace';
+    for (let db = 0; db >= -140; db -= 20) {
+      const yPos = yOf(db);
+      ctxA.beginPath();
+      ctxA.moveTo(pad.l, yPos);
+      ctxA.lineTo(W - pad.r, yPos);
+      ctxA.strokeStyle = cssVar('--grid');
+      ctxA.lineWidth = 1;
+      ctxA.stroke();
+      ctxA.fillStyle = cssVar('--muted');
+      ctxA.fillText(`${db} dB`, 8, yPos + 4);
+    }
+
+    // Spectrum trace
+    ctxA.beginPath();
+    for (let k = 1; k < half; k++) {
+      const xPos = xOf(k), yPos = yOf(psd[k]);
+      if (k === 1) ctxA.moveTo(xPos, yPos); else ctxA.lineTo(xPos, yPos);
+    }
+    ctxA.strokeStyle = cssVar('--accent');
+    ctxA.lineWidth = 1.6;
+    ctxA.stroke();
+
+    // BW vertical line
+    ctxA.save();
+    ctxA.setLineDash([5, 4]);
+    ctxA.beginPath();
+    ctxA.moveTo(xBw, pad.t);
+    ctxA.lineTo(xBw, pad.t + ph);
+    ctxA.strokeStyle = '#34d399';
+    ctxA.lineWidth = 2;
+    ctxA.stroke();
+    ctxA.restore();
+
+    ctxA.fillStyle = '#34d399';
+    ctxA.font = 'bold 12px ui-monospace, Menlo, monospace';
+    ctxA.fillText(`信号通带 f_B = ${(fB/1e3).toFixed(0)} kHz`, Math.min(xBw + 6, W - 180), pad.t + 18);
+
+    // X axis labels
+    ctxA.fillStyle = cssVar('--muted');
+    ctxA.font = '11px ui-monospace, Menlo, monospace';
+    ctxA.fillText('对数归一化频率 f / (fs/2)  [1 bin → Nyquist]', pad.l + pw * 0.32, H - 12);
+  }
+
+  [selArch, slBits, slOSR, slFs, slJit, slNoise].forEach(el => el.addEventListener('input', drawADC));
+  document.querySelectorAll('[data-adc]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [a, b, o, fs, j, n] = btn.dataset.adc.split(',');
+      selArch.value = a; slBits.value = b; slOSR.value = o; slFs.value = fs; slJit.value = j; slNoise.value = n;
+      drawADC();
+    });
+  });
+
+  // ==================== 3. FRIIS CASCADE & EMC RADIATION ====================
+  const cvFriis = document.getElementById('cv-friis');
+  const ctxF = cvFriis.getContext('2d');
+  const slG1 = document.getElementById('sl-g1');
+  const slNF1 = document.getElementById('sl-nf1');
+  const slG2 = document.getElementById('sl-g2');
+  const slNF2 = document.getElementById('sl-nf2');
+  const slNF3 = document.getElementById('sl-nf3');
+  const slIcm = document.getElementById('sl-icm');
+  const slFemi = document.getElementById('sl-femi');
+  const slLcab = document.getElementById('sl-lcab');
+
+  function dbToLin(db) { return Math.pow(10, db / 10); }
+
+  function drawFriis() {
+    const g1Db = parseFloat(slG1.value), nf1Db = parseFloat(slNF1.value);
+    const g2Db = parseFloat(slG2.value), nf2Db = parseFloat(slNF2.value);
+    const nf3Db = parseFloat(slNF3.value);
+    const icmUa = parseFloat(slIcm.value), femiMHz = parseFloat(slFemi.value), lCab = parseFloat(slLcab.value);
+
+    document.getElementById('val-g1').textContent = g1Db + ' dB';
+    document.getElementById('val-nf1').textContent = nf1Db.toFixed(1) + ' dB';
+    document.getElementById('val-g2').textContent = g2Db + ' dB';
+    document.getElementById('val-nf2').textContent = nf2Db.toFixed(1) + ' dB';
+    document.getElementById('val-nf3').textContent = nf3Db.toFixed(1) + ' dB';
+    document.getElementById('val-icm').textContent = icmUa + ' μA';
+    document.getElementById('val-femi').textContent = femiMHz + ' MHz';
+    document.getElementById('val-lcab').textContent = lCab.toFixed(1) + ' m';
+
+    const G1 = dbToLin(g1Db), F1 = dbToLin(nf1Db);
+    const G2 = dbToLin(g2Db), F2 = dbToLin(nf2Db);
+    const F3 = dbToLin(nf3Db);
+
+    const c1 = F1;
+    const c2 = (F2 - 1) / G1;
+    const c3 = (F3 - 1) / (G1 * G2);
+    const Ftot = c1 + c2 + c3;
+    const NFtot = 10 * Math.log10(Ftot);
+    const Te = 290 * (Ftot - 1);
+    const mdsDbm = -174 + 60 + NFtot; // 1 MHz BW
+
+    // EMC Common-mode E-field at r = 3 m: E = 1.257e-6 * f(Hz) * I_cm(A) * L(m) / r(m)  (V/m)
+    const E_vm = 1.257e-6 * (femiMHz * 1e6) * (icmUa * 1e-6) * lCab / 3.0;
+    const E_dbuv = 20 * Math.log10(Math.max(1e-12, E_vm * 1e6));
+    const fccLimit = femiMHz < 88 ? 40.0 : (femiMHz < 216 ? 43.5 : 46.0);
+    const pass = E_dbuv <= fccLimit;
+
+    document.getElementById('m-nftot').textContent = `${NFtot.toFixed(2)} dB`;
+    document.getElementById('m-te').textContent = `${Te.toFixed(0)} K`;
+    document.getElementById('m-mds').textContent = `${mdsDbm.toFixed(1)} dBm`;
+    document.getElementById('m-ecm').textContent = `${E_dbuv.toFixed(1)} dBμV/m`;
+    const fccEl = document.getElementById('m-fcc');
+    fccEl.textContent = pass ? `PASS (余量 ${(fccLimit - E_dbuv).toFixed(1)} dB)` : `FAIL (超标 +${(E_dbuv - fccLimit).toFixed(1)} dB)`;
+    fccEl.className = 'v ' + (pass ? 'good' : 'bad');
+
+    // Draw Friis contribution bars + EMC gauge on Canvas
+    const W = cvFriis.width, H = cvFriis.height;
+    ctxF.clearRect(0, 0, W, H);
+    ctxF.fillStyle = cssVar('--canvas-bg');
+    ctxF.fillRect(0, 0, W, H);
+
+    // Top half: Friis linear noise factor waterfall
+    ctxF.fillStyle = cssVar('--text');
+    ctxF.font = 'bold 14px sans-serif';
+    ctxF.fillText('Friis 线性噪声因子逐级贡献分解 (F_tot = F₁ + (F₂−1)/G₁ + (F₃−1)/(G₁G₂))', 24, 32);
+
+    const items = [
+      { lbl: 'Stage 1: LNA (F₁)', val: c1, col: '#34d399' },
+      { lbl: 'Stage 2: Mixer ((F₂−1)/G₁)', val: c2, col: '#fbbf24' },
+      { lbl: 'Stage 3: IF Amp ((F₃−1)/G₁G₂)', val: c3, col: '#38bdf8' },
+      { lbl: 'Total System F_tot', val: Ftot, col: '#a78bfa' }
+    ];
+    const maxF = Math.max(3, Ftot * 1.15);
+    items.forEach((it, idx) => {
+      const y = 56 + idx * 44;
+      const barW = Math.min(430, (it.val / maxF) * 430);
+      ctxF.fillStyle = cssVar('--muted');
+      ctxF.font = '12px ui-monospace, Menlo, monospace';
+      ctxF.fillText(it.lbl, 24, y + 19);
+      ctxF.fillStyle = it.col;
+      ctxF.fillRect(250, y + 4, Math.max(4, barW), 22);
+      ctxF.fillStyle = cssVar('--text');
+      const pct = idx < 3 ? ` (${(it.val / Ftot * 100).toFixed(1)}%)` : ` → NF = ${NFtot.toFixed(2)} dB`;
+      ctxF.fillText(`${it.val.toFixed(2)}${pct}`, 258 + Math.max(4, barW), y + 19);
+    });
+
+    // Bottom half: EMC 3m radiation vs FCC Class B limit
+    const baseY = 270;
+    ctxF.strokeStyle = cssVar('--border');
+    ctxF.beginPath(); ctxF.moveTo(24, baseY - 22); ctxF.lineTo(W - 24, baseY - 22); ctxF.stroke();
+
+    ctxF.fillStyle = cssVar('--text');
+    ctxF.font = 'bold 14px sans-serif';
+    ctxF.fillText(`EMC 3 m 远场共模辐射场强 vs FCC Class B 限值 (${fccLimit.toFixed(1)} dBμV/m @ ${femiMHz} MHz)`, 24, baseY + 6);
+
+    const barX = 40, barY = baseY + 42, barMaxW = W - 80, barH = 38;
+    const maxDb = 70;
+    ctxF.fillStyle = cssVar('--panel-2');
+    ctxF.fillRect(barX, barY, barMaxW, barH);
+
+    const fillW = Math.max(0, Math.min(barMaxW, (E_dbuv / maxDb) * barMaxW));
+    ctxF.fillStyle = pass ? '#34d399' : '#f87171';
+    ctxF.fillRect(barX, barY, fillW, barH);
+
+    // Limit marker
+    const limX = barX + (fccLimit / maxDb) * barMaxW;
+    ctxF.strokeStyle = '#fbbf24';
+    ctxF.lineWidth = 3;
+    ctxF.beginPath();
+    ctxF.moveTo(limX, barY - 12);
+    ctxF.lineTo(limX, barY + barH + 14);
+    ctxF.stroke();
+    ctxF.fillStyle = '#fbbf24';
+    ctxF.font = 'bold 12px ui-monospace, Menlo, monospace';
+    ctxF.fillText(`FCC Class B: ${fccLimit} dBμV/m`, limX - 70, barY - 16);
+
+    ctxF.fillStyle = cssVar('--text');
+    ctxF.font = 'bold 13px ui-monospace, Menlo, monospace';
+    ctxF.fillText(`实测 E_CM = ${E_dbuv.toFixed(1)} dBμV/m`, barX + 12, barY + 24);
+
+    ctxF.fillStyle = cssVar('--muted');
+    ctxF.font = '12px sans-serif';
+    ctxF.fillText('抑制手段：① 电缆入口加共模扼流圈（提高 Z_CM）；② 保持高速信号完整参考地平面；③ 机箱 360° 屏蔽搭接。', 40, barY + 86);
+  }
+
+  [slG1, slNF1, slG2, slNF2, slNF3, slIcm, slFemi, slLcab].forEach(el => el.addEventListener('input', drawFriis));
+
+  // Initial render
+  drawSmith();
+  drawADC();
+  drawFriis();
+})();
+</script>
+</body>
+</html>

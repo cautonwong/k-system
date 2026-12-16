@@ -464,10 +464,16 @@ function renderInspector() {
         return `<div class="p-2.5 rounded-lg border border-slate-200 bg-white shadow-2xs">${badge}${i > 0 || !String(m.html || "").includes("原书出处") ? link : ""}${m.html || ""}</div>`;
       }).join("");
     }
+    const lbs = (window.KP_LIVEBOOKS && window.KP_LIVEBOOKS[String(n.id)]) || [];
+    const lbBarHtml = lbs.length ? `<div class="p-2 rounded-lg bg-emerald-50/80 border border-emerald-200 space-y-1.5">
+      <div class="text-[10.5px] font-bold text-emerald-900">🧪 配套交互活页 Livebooks（${lbs.length} 份）</div>
+      <div class="flex flex-wrap gap-1.5">${lbs.map(lb => `<a href="${lb.url}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[10.5px] font-semibold transition">📖 ${lb.title} ↗</a>`).join("")}</div>
+    </div>` : "";
     body.innerHTML = `
       ${headerHtml}
       ${spineHtml}
       ${matTabsHtml}
+      ${lbBarHtml}
       <div class="flex items-center justify-between bg-sky-50 border border-sky-200 rounded-md px-2.5 py-1.5">
         <span class="text-[11px] text-sky-900 font-medium">${mats.length ? "主线节点挂载材料（多书对照）" : "教材核心内容（必备手册原版提炼）"}</span>
         <button id="toggleBlankBtn" class="px-2 py-0.5 rounded text-[11px] font-semibold ${state.blankMode ? 'bg-rose-600 text-white' : 'bg-white border border-sky-300 text-sky-800 hover:bg-sky-100'}">
@@ -511,19 +517,24 @@ function renderInspector() {
     const playlist = [...seenSec.values()].sort((a, b) => a.sec.i - b.sec.i);
 
     const renderSecCard = (sec, isMain) => {
-      const partsHtml = (sec.vs || []).map((v, idx) => `
-        <button data-preview-id="${v.id}" data-preview-title="${sec.t}（${v.label}）"
+      const partsHtml = (sec.vs || []).map((v, idx) => v.id
+        ? `<button data-preview-id="${v.id}" data-preview-title="${sec.t}（${v.label}）"
           class="vid-preview-btn px-2 py-1 rounded bg-[#0D5EA6] hover:bg-sky-800 text-white text-[11px] font-medium transition">
           ▶ 预览${v.label.replace(/视频|MP4|\.mp4/gi, '') || ('片段'+(idx+1))}
         </button>
         <a href="${v.url}" target="_blank" rel="noopener"
           class="px-2 py-1 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-medium">
-          原片↗
-        </a>
-      `).join("");
+          打开↗
+        </a>`
+        : `<a href="${v.url}" target="_blank" rel="noopener"
+          class="px-2 py-1 rounded border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-medium">
+          ${v.label || "打开资源"} ↗
+        </a>`
+      ).join("");
 
+      const isDrive = sec.f && sec.f.includes("drive.google.com");
       const extraLinks = [
-        sec.f ? `<a href="${sec.f}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px]">📂 云盘目录</a>` : "",
+        sec.f ? `<a href="${sec.f}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px]">${isDrive ? "📂 云盘教材/目录" : "🔗 查看源码/资源"}</a>` : "",
         sec.srt ? `<a href="${sec.srt}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px]">📝 SRT字幕</a>` : "",
         sec.py ? `<a href="${sec.py}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px]">🐍 Manim源码</a>` : "",
       ].filter(Boolean).join("");
@@ -535,7 +546,7 @@ function renderInspector() {
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold shrink-0">${sec.d || '1080p 精讲'}</span>
           </div>
           <div class="text-[11px] text-slate-500 flex flex-wrap gap-2">
-            <span>全套第 #${sec.i} / 161 节</span>
+            <span>全套第 #${sec.i} / ${window.ACTIVE_SUBJECT_SLUG === "math-1981-exp" ? 161 : Object.keys(VIDEO_SECTIONS).length} 节</span>
             ${sec.p ? `<span>· 原书 ${sec.p}</span>` : ''}
           </div>
           ${sec.m ? `<div class="text-[11px] text-slate-600 leading-relaxed bg-white/80 rounded p-2 border border-slate-100">${sec.m}</div>` : ''}
@@ -583,7 +594,7 @@ function renderInspector() {
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <span class="font-bold text-[#0D5EA6] text-xs">🎬 本知识点对应 Manim 精讲</span>
-            <a href="${MANIM_ROOT_URL}" target="_blank" rel="noopener" class="text-[11px] text-sky-700 hover:underline">全套 161 节总目录 ↗</a>
+            ${window.ACTIVE_SUBJECT_SLUG === "math-1981-exp" ? `<a href="${MANIM_ROOT_URL}" target="_blank" rel="noopener" class="text-[11px] text-sky-700 hover:underline">全套 161 节总目录 ↗</a>` : `<span class="text-[11px] text-slate-500">当前学科共 ${Object.keys(VIDEO_SECTIONS).length} 节资源</span>`}
           </div>
           ${curSecs.length ? curSecs.map(s => renderSecCard(s, true)).join("") : '<div class="text-slate-500">本知识点请通过总目录查看对应章节视频。</div>'}
         </div>
@@ -638,25 +649,57 @@ function renderInspector() {
       copyTextFallback(lines.join("\n"), cpBtn, "✓ 已复制播单");
     });
   } else if (state.inspTab === "prob") {
+    const mats = (window.KP_MATERIALS && window.KP_MATERIALS[String(n.id)]) || [];
+    const hasMatProbs = mats.some(m => (Array.isArray(m.examples) && m.examples.length) || (Array.isArray(m.exercises) && m.exercises.length));
+    const activeProbMatIdx = (typeof state.activeMatIdx === "number" && state.activeMatIdx < mats.length) ? state.activeMatIdx : -1;
+    let probMatTabsHtml = "";
+    if (hasMatProbs && mats.length > 0) {
+      const pPills = [
+        `<button data-prob-mat="-1" class="prob-mat-pill px-2 py-1 rounded text-[10.5px] font-semibold border transition ${activeProbMatIdx === -1 ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">全部教材题库 (${mats.length}本)</button>`,
+        ...mats.map((m, idx) => {
+          const shortBook = (m.book_title || "教材").split("(")[0].trim().slice(0, 18);
+          const cnt = (m.examples ? m.examples.length : 0) + (m.exercises ? m.exercises.length : 0);
+          return `<button data-prob-mat="${idx}" class="prob-mat-pill px-2 py-1 rounded text-[10.5px] font-semibold border transition ${activeProbMatIdx === idx ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${shortBook} (${cnt})</button>`;
+        })
+      ].join("");
+      probMatTabsHtml = `<div class="flex flex-wrap gap-1 pb-1">${pPills}</div>`;
+    }
+
     const vIds = KP_VIDEO_MAP[String(n.id)] || [];
     const secObjs = vIds.map(id => SEC_PROBLEMS[String(id)]).filter(Boolean);
 
-    // Aggregate all real examples & exercises from mapped section(s) (deduplicated)
+    // Aggregate all real examples & exercises (per-book when available, else SEC_PROBLEMS)
     const allEx = [];
     const seenEx = new Set();
     const allPr = [];
     const seenPr = new Set();
     const secBadges = [];
 
-    for (const so of secObjs) {
-      secBadges.push(`第${so.c}章第${so.s}节《${so.t}》${so.p ? '（' + so.p + '）' : ''}`);
-      for (const ex of (so.ex || [])) {
-        const key = ex.id + "|" + ex.q.slice(0, 30);
-        if (!seenEx.has(key)) { seenEx.add(key); allEx.push(ex); }
+    if (hasMatProbs) {
+      const targetMats = activeProbMatIdx === -1 ? mats : [mats[activeProbMatIdx]];
+      for (const m of targetMats) {
+        const bTitle = (m.book_title || "教材").split("(")[0].trim();
+        secBadges.push(`${bTitle}（${m.page_ref || ""}）`);
+        for (const ex of (m.examples || [])) {
+          const key = bTitle + "|" + ex.id + "|" + (ex.q || "").slice(0, 30);
+          if (!seenEx.has(key)) { seenEx.add(key); allEx.push({ ...ex, _book: bTitle }); }
+        }
+        for (const pr of (m.exercises || [])) {
+          const key = bTitle + "|" + pr.g + "|" + pr.n + "|" + (pr.q || "").slice(0, 30);
+          if (!seenPr.has(key)) { seenPr.add(key); allPr.push({ ...pr, _book: bTitle }); }
+        }
       }
-      for (const pr of (so.pr || [])) {
-        const key = pr.g + "|" + pr.n + "|" + pr.q.slice(0, 30);
-        if (!seenPr.has(key)) { seenPr.add(key); allPr.push(pr); }
+    } else {
+      for (const so of secObjs) {
+        secBadges.push(`第${so.c}章第${so.s}节《${so.t}》${so.p ? '（' + so.p + '）' : ''}`);
+        for (const ex of (so.ex || [])) {
+          const key = ex.id + "|" + ex.q.slice(0, 30);
+          if (!seenEx.has(key)) { seenEx.add(key); allEx.push(ex); }
+        }
+        for (const pr of (so.pr || [])) {
+          const key = pr.g + "|" + pr.n + "|" + pr.q.slice(0, 30);
+          if (!seenPr.has(key)) { seenPr.add(key); allPr.push(pr); }
+        }
       }
     }
 
@@ -741,6 +784,7 @@ function renderInspector() {
 
     body.innerHTML = `
       ${headerHtml}
+      ${probMatTabsHtml}
       <div class="bg-amber-50 border border-amber-200 rounded-md p-2.5 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] text-amber-900 font-bold">原书全量实录（零人为截断）</span>
@@ -765,6 +809,12 @@ function renderInspector() {
       </div>
     `;
 
+    body.querySelectorAll(".prob-mat-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.activeMatIdx = Number(btn.getAttribute("data-prob-mat"));
+        renderInspector();
+      });
+    });
     const exBtn = document.getElementById("expandAllExBtn");
     if (exBtn) exBtn.addEventListener("click", () => { state.expandExId = n.id; renderInspector(); });
     const cexBtn = document.getElementById("collapseAllExBtn");

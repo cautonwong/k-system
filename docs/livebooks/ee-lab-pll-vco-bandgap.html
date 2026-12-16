@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PLL、LC-VCO 与零温漂带隙基准交互实验室 | K-System</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-2: #192340;
+    --border: #263459;
+    --text: #e6ecf8;
+    --muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #a78bfa;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --canvas-bg: #090e1c;
+    --grid: rgba(148, 163, 184, 0.14);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --border: #d7e0ee;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #7c3aed;
+    --good: #059669;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --canvas-bg: #ffffff;
+    --grid: rgba(15, 23, 42, 0.09);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    letter-spacing: 0.2px;
+  }
+  header .sub {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 24px 0;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+  .tab {
+    padding: 9px 16px;
+    border-radius: 10px 10px 0 0;
+    border: 1px solid var(--border);
+    border-bottom: none;
+    background: var(--panel-2);
+    color: var(--muted);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+  .tab.active {
+    background: var(--panel);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  main {
+    max-width: 1280px;
+    margin: 0 auto 36px;
+    padding: 0 24px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 0 12px 12px 12px;
+    padding: 20px;
+  }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 20px;
+  }
+  @media (max-width: 920px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .controls {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .ctrl {
+    margin-bottom: 13px;
+  }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    margin-bottom: 4px;
+  }
+  .ctrl .val {
+    color: var(--accent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 600;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .kpi .k {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .kpi .v {
+    font-size: 1.08rem;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    margin-top: 2px;
+  }
+  .good { color: var(--good); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .plots {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .plot-box {
+    background: var(--canvas-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px 6px;
+  }
+  .plot-title {
+    font-size: 0.83rem;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  canvas {
+    width: 100%;
+    height: 220px;
+    display: block;
+  }
+  .formula-note {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border-left: 3px solid var(--accent);
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .formula-note strong { color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>PLL、LC-VCO 与零温漂带隙基准交互实验室</h1>
+    <div class="sub">KP 107–114 模拟与射频集成电路核心模块：Type-II 电荷泵锁相环 · LC 谐振槽起振与调谐 · Bandgap 零温漂抵消</div>
+  </div>
+  <button class="btn" id="themeBtn">切换浅色 / 深色</button>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="pll">1. 电荷泵锁相环 (CP-PLL) 环路稳定性</button>
+  <button class="tab" data-tab="vco">2. LC-VCO 谐振调谐与巴克豪森起振</button>
+  <button class="tab" data-tab="bgr">3. 带隙基准源 (Bandgap) 零温漂曲线</button>
+</div>
+
+<main>
+  <div class="card">
+    <!-- TAB 1: CP-PLL -->
+    <section class="pane active" id="pane-pll">
+      <div class="grid-2">
+        <div class="controls">
+          <div class="ctrl">
+            <label>电荷泵电流 I<sub>CP</sub> <span class="val" id="v-icp">100 μA</span></label>
+            <input type="range" id="s-icp" min="10" max="500" step="5" value="100" />
+          </div>
+          <div class="ctrl">
+            <label>VCO 增益 K<sub>VCO</sub> <span class="val" id="v-kvco">50 MHz/V</span></label>
+            <input type="range" id="s-kvco" min="10" max="200" step="5" value="50" />
+          </div>
+          <div class="ctrl">
+            <label>分频比 N <span class="val" id="v-n">64</span></label>
+            <input type="range" id="s-n" min="8" max="256" step="2" value="64" />
+          </div>
+          <div class="ctrl">
+            <label>环路滤波电阻 R<sub>1</sub> <span class="val" id="v-r1">12 kΩ</span></label>
+            <input type="range" id="s-r1" min="1" max="50" step="0.5" value="12" />
+          </div>
+          <div class="ctrl">
+            <label>主滤波电容 C<sub>1</sub> <span class="val" id="v-c1">100 pF</span></label>
+            <input type="range" id="s-c1" min="10" max="500" step="5" value="100" />
+          </div>
+          <div class="ctrl">
+            <label>纹波抑制电容 C<sub>2</sub> <span class="val" id="v-c2">10 pF</span></label>
+            <input type="range" id="s-c2" min="1" max="80" step="1" value="10" />
+          </div>
+          <button class="btn" id="pll-opt" style="width:100%;margin-top:4px;">一键优化至 60° 相位裕度</button>
+          <div class="formula-note">
+            <strong>三阶 Type-II 环路传递函数：</strong><br />
+            L(s) = (I<sub>CP</sub>·K<sub>VCO</sub> / N) · (1 + sR<sub>1</sub>C<sub>1</sub>) / [s²(C<sub>1</sub>+C<sub>2</sub>)(1 + sR<sub>1</sub>C<sub>s</sub>)]<br />
+            零点 f<sub>z</sub> = 1/(2πR<sub>1</sub>C<sub>1</sub>)，辅助极点 f<sub>p</sub> = (C<sub>1</sub>+C<sub>2</sub>)/(2πR<sub>1</sub>C<sub>1</sub>C<sub>2</sub>)。将穿越频率 f<sub>c</sub> 置于 √(f<sub>z</sub>·f<sub>p</sub>) 附近可获最大相位裕度。
+          </div>
+        </div>
+        <div>
+          <div class="kpis">
+            <div class="kpi"><div class="k">环路带宽 f<sub>c</sub></div><div class="v" id="k-fc">—</div></div>
+            <div class="kpi"><div class="k">相位裕度 PM</div><div class="v" id="k-pm">—</div></div>
+            <div class="kpi"><div class="k">零点 f<sub>z</sub> / 极点 f<sub>p</sub></div><div class="v" id="k-fzfp">—</div></div>
+            <div class="kpi"><div class="k">自然频率 f<sub>n</sub> / 阻尼 ζ</div><div class="v" id="k-fnz">—</div></div>
+          </div>
+          <div class="plots">
+            <div class="plot-box">
+              <div class="plot-title"><span>开环幅频特性 |L(jω)| (dB)</span><span>青线：|L| · 虚线：0 dB / f<sub>c</sub></span></div>
+              <canvas id="c-pll-mag" width="800" height="220"></canvas>
+            </div>
+            <div class="plot-box">
+              <div class="plot-title"><span>开环相频特性 ∠L(jω) (°)</span><span>紫线：相位 · 绿区：PM ≥ 45°</span></div>
+              <canvas id="c-pll-ph" width="800" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LC-VCO -->
+    <section class="pane" id="pane-vco">
+      <div class="grid-2">
+        <div class="controls">
+          <div class="ctrl">
+            <label>片上电感 L <span class="val" id="v-l">3.0 nH</span></label>
+            <input type="range" id="s-l" min="0.5" max="15" step="0.1" value="3.0" />
+          </div>
+          <div class="ctrl">
+            <label>固定电容 C<sub>fix</sub> <span class="val" id="v-cfix">1.2 pF</span></label>
+            <input type="range" id="s-cfix" min="0.2" max="8.0" step="0.1" value="1.2" />
+          </div>
+          <div class="ctrl">
+            <label>变容管最大电容 C<sub>var,max</sub> <span class="val" id="v-cvmax">2.0 pF</span></label>
+            <input type="range" id="s-cvmax" min="0.5" max="6.0" step="0.1" value="2.0" />
+          </div>
+          <div class="ctrl">
+            <label>变容管最小电容 C<sub>var,min</sub> <span class="val" id="v-cvmin">0.4 pF</span></label>
+            <input type="range" id="s-cvmin" min="0.1" max="2.5" step="0.05" value="0.4" />
+          </div>
+          <div class="ctrl">
+            <label>调谐电压 V<sub>tune</sub> <span class="val" id="v-vtune">1.20 V</span></label>
+            <input type="range" id="s-vtune" min="0" max="3.0" step="0.05" value="1.20" />
+          </div>
+          <div class="ctrl">
+            <label>谐振槽品质因数 Q <span class="val" id="v-q">12</span></label>
+            <input type="range" id="s-q" min="4" max="30" step="1" value="12" />
+          </div>
+          <div class="ctrl">
+            <label>交叉耦合管跨导 g<sub>m</sub> <span class="val" id="v-gm">6.0 mS</span></label>
+            <input type="range" id="s-gm" min="1.0" max="20.0" step="0.5" value="6.0" />
+          </div>
+          <div class="formula-note">
+            <strong>LC 谐振与起振判据：</strong><br />
+            f<sub>0</sub> = 1 / [2π√(L·(C<sub>fix</sub> + C<sub>var</sub>(V<sub>tune</sub>)))]<br />
+            谐振等效并联阻抗 R<sub>p</sub> = Q·ω<sub>0</sub>·L。巴克豪森起振条件要求半电路环路增益 g<sub>m</sub>·R<sub>p</sub> ≥ 1（工程裕量常取 2–3）。
+          </div>
+        </div>
+        <div>
+          <div class="kpis">
+            <div class="kpi"><div class="k">当前振荡频率 f<sub>0</sub></div><div class="v" id="k-f0">—</div></div>
+            <div class="kpi"><div class="k">调谐范围 TR</div><div class="v" id="k-tr">—</div></div>
+            <div class="kpi"><div class="k">等效并联电阻 R<sub>p</sub></div><div class="v" id="k-rp">—</div></div>
+            <div class="kpi"><div class="k">起振裕量 g<sub>m</sub>·R<sub>p</sub></div><div class="v" id="k-start">—</div></div>
+          </div>
+          <div class="plots">
+            <div class="plot-box">
+              <div class="plot-title"><span>VCO 频率调谐曲线 f<sub>0</sub>(V<sub>tune</sub>)</span><span>红点：当前工作点 · 实时局部 K<sub>VCO</sub></span></div>
+              <canvas id="c-vco-tune" width="800" height="220"></canvas>
+            </div>
+            <div class="plot-box">
+              <div class="plot-title"><span>LC 谐振槽阻抗幅频曲线 |Z<sub>tank</sub>(f)|</span><span>峰值 R<sub>p</sub> · 半功率带宽 BW = f<sub>0</sub>/Q</span></div>
+              <canvas id="c-vco-tank" width="800" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: BANDGAP -->
+    <section class="pane" id="pane-bgr">
+      <div class="grid-2">
+        <div class="controls">
+          <div class="ctrl">
+            <label>室温 V<sub>BE</sub>(27°C) <span class="val" id="v-vbe0">0.680 V</span></label>
+            <input type="range" id="s-vbe0" min="0.58" max="0.76" step="0.005" value="0.68" />
+          </div>
+          <div class="ctrl">
+            <label>发射结面积比 N <span class="val" id="v-area">8</span></label>
+            <input type="range" id="s-area" min="2" max="32" step="1" value="8" />
+          </div>
+          <div class="ctrl">
+            <label>电阻比 R<sub>2</sub> / R<sub>1</sub> <span class="val" id="v-r21">10.5</span></label>
+            <input type="range" id="s-r21" min="4.0" max="18.0" step="0.1" value="10.5" />
+          </div>
+          <div class="ctrl">
+            <label>工艺迁移率指数 η <span class="val" id="v-eta">3.6</span></label>
+            <input type="range" id="s-eta" min="2.5" max="4.5" step="0.1" value="3.6" />
+          </div>
+          <div class="ctrl">
+            <label>探针温度 T <span class="val" id="v-temp">27 °C</span></label>
+            <input type="range" id="s-temp" min="-40" max="125" step="1" value="27" />
+          </div>
+          <button class="btn" id="bgr-opt" style="width:100%;margin-top:4px;">一键求解 27°C 零温漂 R<sub>2</sub>/R<sub>1</sub></button>
+          <div class="formula-note">
+            <strong>一阶温度抵消与二阶曲率：</strong><br />
+            V<sub>REF</sub>(T) = V<sub>BE</sub>(T) + (R<sub>2</sub>/R<sub>1</sub>)·V<sub>T</sub>(T)·ln(N)<br />
+            其中 V<sub>BE</sub>(T) ≈ −2 mV/°C（CTAT），V<sub>T</sub> = kT/q ≈ +0.086 mV/°C（PTAT）。抵消一次项后残留 −(η−1)V<sub>T</sub>ln(T/T<sub>0</sub>) 形成标志性倒抛物线曲率，基准值约 1.22–1.25 V。
+          </div>
+        </div>
+        <div>
+          <div class="kpis">
+            <div class="kpi"><div class="k">V<sub>REF</sub>(T) 输出电压</div><div class="v" id="k-vref">—</div></div>
+            <div class="kpi"><div class="k">全温区温漂系数 TC</div><div class="v" id="k-tc">—</div></div>
+            <div class="kpi"><div class="k">全温区峰峰值 ΔV<sub>REF</sub></div><div class="v" id="k-dv">—</div></div>
+            <div class="kpi"><div class="k">零斜率拐点温度 T<sub>zero</sub></div><div class="v" id="k-tzero">—</div></div>
+          </div>
+          <div class="plots">
+            <div class="plot-box">
+              <div class="plot-title"><span>CTAT (V<sub>BE</sub>) + PTAT (K·V<sub>T</sub>) 合成总览 (-40°C ~ 125°C)</span><span>红：V<sub>BE</sub> · 绿：V<sub>PTAT</sub> · 青：V<sub>REF</sub></span></div>
+              <canvas id="c-bgr-all" width="800" height="220"></canvas>
+            </div>
+            <div class="plot-box">
+              <div class="plot-title"><span>V<sub>REF</sub>(T) 毫伏级放大曲率视图</span><span>直观观察倒抛物线零温漂拐点</span></div>
+              <canvas id="c-bgr-zoom" width="800" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const css = () => getComputedStyle(document.body);
+
+  // Theme toggle
+  $('themeBtn').addEventListener('click', () => {
+    document.body.classList.toggle('light');
+    renderAll();
+  });
+
+  // Tabs
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.pane').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      $('pane-' + btn.dataset.tab).classList.add('active');
+      renderAll();
+    });
+  });
+
+  function setupCanvas(canvas) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(320, rect.width || 760);
+    const h = 220;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+
+  function drawAxes(ctx, w, h, pad, xLabels, yLabels) {
+    const cs = css();
+    ctx.fillStyle = cs.getPropertyValue('--canvas-bg');
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = cs.getPropertyValue('--grid');
+    ctx.lineWidth = 1;
+    const pw = w - pad.l - pad.r;
+    const ph = h - pad.t - pad.b;
+
+    xLabels.forEach((lbl, i) => {
+      const x = pad.l + (i / (xLabels.length - 1)) * pw;
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, h - pad.b); ctx.stroke();
+      ctx.fillStyle = cs.getPropertyValue('--muted');
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(lbl, x, h - 6);
+    });
+    yLabels.forEach((lbl, i) => {
+      const y = pad.t + (i / (yLabels.length - 1)) * ph;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+      ctx.fillStyle = cs.getPropertyValue('--muted');
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(lbl, pad.l - 6, y + 4);
+    });
+  }
+
+  // ==================== 1. CP-PLL ====================
+  function evalPLL(f, Icp, KvcoHz, N, R1, C1, C2) {
+    const w = 2 * Math.PI * f;
+    const Cs = (C1 * C2) / (C1 + C2);
+    const wz = 1 / (R1 * C1);
+    const wp = 1 / (R1 * Cs);
+    // |L(jw)| = (Icp * KvcoHz / (N * (C1 + C2))) * (1 / w^2) * sqrt(1 + (w/wz)^2) / sqrt(1 + (w/wp)^2)
+    const K = (Icp * KvcoHz) / (N * (C1 + C2));
+    const mag = (K / (w * w)) * Math.sqrt(1 + (w / wz) ** 2) / Math.sqrt(1 + (w / wp) ** 2);
+    const magDb = 20 * Math.log10(Math.max(mag, 1e-12));
+    const phaseDeg = -180 + (Math.atan(w / wz) - Math.atan(w / wp)) * (180 / Math.PI);
+    return { mag, magDb, phaseDeg };
+  }
+
+  function renderPLL() {
+    const Icp = parseFloat($('s-icp').value) * 1e-6;
+    const KvcoMHz = parseFloat($('s-kvco').value);
+    const KvcoHz = KvcoMHz * 1e6;
+    const N = parseFloat($('s-n').value);
+    const R1 = parseFloat($('s-r1').value) * 1e3;
+    const C1 = parseFloat($('s-c1').value) * 1e-12;
+    const C2 = parseFloat($('s-c2').value) * 1e-12;
+
+    $('v-icp').textContent = `${(Icp * 1e6).toFixed(0)} μA`;
+    $('v-kvco').textContent = `${KvcoMHz.toFixed(0)} MHz/V`;
+    $('v-n').textContent = `${N.toFixed(0)}`;
+    $('v-r1').textContent = `${(R1 / 1e3).toFixed(1)} kΩ`;
+    $('v-c1').textContent = `${(C1 * 1e12).toFixed(0)} pF`;
+    $('v-c2').textContent = `${(C2 * 1e12).toFixed(0)} pF`;
+
+    const fz = 1 / (2 * Math.PI * R1 * C1);
+    const fp = (C1 + C2) / (2 * Math.PI * R1 * C1 * C2);
+    const wn = Math.sqrt((Icp * KvcoHz) / (N * C1));
+    const fn = wn / (2 * Math.PI);
+    const zeta = 0.5 * R1 * C1 * wn;
+
+    // Find crossover frequency fc (log search 1e3 to 1e8 Hz)
+    let lo = 1e3, hi = 1e8;
+    for (let i = 0; i < 60; i++) {
+      const mid = Math.sqrt(lo * hi);
+      if (evalPLL(mid, Icp, KvcoHz, N, R1, C1, C2).mag > 1) lo = mid;
+      else hi = mid;
+    }
+    const fc = Math.sqrt(lo * hi);
+    const atFc = evalPLL(fc, Icp, KvcoHz, N, R1, C1, C2);
+    const pm = 180 + atFc.phaseDeg;
+
+    const fmtF = (f) => f >= 1e6 ? `${(f / 1e6).toFixed(2)} MHz` : `${(f / 1e3).toFixed(1)} kHz`;
+    $('k-fc').textContent = fmtF(fc);
+    $('k-pm').textContent = `${pm.toFixed(1)}°`;
+    $('k-pm').className = 'v ' + (pm >= 50 ? 'good' : pm >= 35 ? 'warn' : 'bad');
+    $('k-fzfp').textContent = `${fmtF(fz)} / ${fmtF(fp)}`;
+    $('k-fnz').textContent = `${fmtF(fn)} / ζ=${zeta.toFixed(2)}`;
+
+    const cs = css();
+    const pad = { l: 50, r: 16, t: 14, b: 24 };
+    const fMin = 1e4, fMax = 1e8; // 10kHz .. 100MHz (4 decades)
+    const xOf = (f, w) => pad.l + ((Math.log10(f) - 4) / 4) * (w - pad.l - pad.r);
+
+    // Mag plot
+    {
+      const { ctx, w, h } = setupCanvas($('c-pll-mag'));
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      drawAxes(ctx, w, h, pad, ['10k', '100k', '1M', '10M', '100M'], ['+60', '+30', '0 dB', '-30', '-60']);
+      const yOf = (db) => pad.t + ((60 - Math.max(-60, Math.min(60, db))) / 120) * ph;
+
+      // 0 dB line
+      ctx.strokeStyle = cs.getPropertyValue('--warn');
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pad.l, yOf(0)); ctx.lineTo(w - pad.r, yOf(0)); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Curve
+      ctx.strokeStyle = cs.getPropertyValue('--accent');
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 240; i++) {
+        const f = Math.pow(10, 4 + (4 * i) / 240);
+        const { magDb } = evalPLL(f, Icp, KvcoHz, N, R1, C1, C2);
+        const x = xOf(f, w), y = yOf(magDb);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // fc marker
+      if (fc >= fMin && fc <= fMax) {
+        const xc = xOf(fc, w), yc = yOf(0);
+        ctx.fillStyle = cs.getPropertyValue('--good');
+        ctx.beginPath(); ctx.arc(xc, yc, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`fc=${fmtF(fc)}`, Math.min(xc + 8, w - 110), yc - 8);
+      }
+    }
+
+    // Phase plot
+    {
+      const { ctx, w, h } = setupCanvas($('c-pll-ph'));
+      const ph = h - pad.t - pad.b;
+      drawAxes(ctx, w, h, pad, ['10k', '100k', '1M', '10M', '100M'], ['-90°', '-120°', '-150°', '-180°']);
+      const yOf = (deg) => pad.t + ((-90 - Math.max(-180, Math.min(-90, deg))) / 90) * ph;
+
+      // Safe PM >= 45 deg band (-135 to -90)
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.08)';
+      ctx.fillRect(pad.l, yOf(-90), w - pad.l - pad.r, yOf(-135) - yOf(-90));
+
+      ctx.strokeStyle = cs.getPropertyValue('--accent-2');
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 240; i++) {
+        const f = Math.pow(10, 4 + (4 * i) / 240);
+        const { phaseDeg } = evalPLL(f, Icp, KvcoHz, N, R1, C1, C2);
+        const x = xOf(f, w), y = yOf(phaseDeg);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      if (fc >= fMin && fc <= fMax) {
+        const xc = xOf(fc, w), yp = yOf(atFc.phaseDeg), y180 = yOf(-180);
+        ctx.strokeStyle = cs.getPropertyValue('--good');
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(xc, yp); ctx.lineTo(xc, y180); ctx.stroke();
+        ctx.fillStyle = cs.getPropertyValue('--good');
+        ctx.beginPath(); ctx.arc(xc, yp, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`PM=${pm.toFixed(1)}°`, Math.min(xc + 8, w - 90), (yp + y180) / 2);
+      }
+    }
+  }
+
+  $('pll-opt').addEventListener('click', () => {
+    // Choose C1/C2 = 12 (max PM ~ 58-62 deg), set fc = sqrt(fz*fp)
+    const Icp = parseFloat($('s-icp').value) * 1e-6;
+    const KvcoHz = parseFloat($('s-kvco').value) * 1e6;
+    const N = parseFloat($('s-n').value);
+    const C1 = parseFloat($('s-c1').value) * 1e-12;
+    const C2 = Math.max(1e-12, Math.min(80e-12, C1 / 12));
+    $('s-c2').value = Math.round(C2 * 1e12);
+    // At geometric mean wc = sqrt(wz*wp) = sqrt((C1+C2)/C2)/(R1*C1), |L| ≈ Icp*KvcoHz*R1 / (N*wc) => R1 ≈ sqrt(N * sqrt((C1+C2)/C2) / (Icp*KvcoHz*C1))
+    const b = (C1 + C2) / C2;
+    const R1opt = Math.sqrt((N * Math.sqrt(b)) / (Icp * KvcoHz * C1));
+    $('s-r1').value = Math.max(1, Math.min(50, R1opt / 1e3)).toFixed(1);
+    renderPLL();
+  });
+
+  // ==================== 2. LC-VCO ====================
+  function cVar(vt, cmax, cmin) {
+    // Smooth MOS/varactor tanh transition centered around 1.2 V
+    const t = 0.5 * (1 - Math.tanh((vt - 1.2) / 0.65));
+    return cmin + (cmax - cmin) * t;
+  }
+
+  function renderVCO() {
+    const L = parseFloat($('s-l').value) * 1e-9;
+    const Cfix = parseFloat($('s-cfix').value) * 1e-12;
+    let Cvmax = parseFloat($('s-cvmax').value) * 1e-12;
+    let Cvmin = parseFloat($('s-cvmin').value) * 1e-12;
+    if (Cvmin > Cvmax - 0.1e-12) {
+      Cvmin = Math.max(0.1e-12, Cvmax - 0.1e-12);
+      $('s-cvmin').value = (Cvmin * 1e12).toFixed(2);
+    }
+    const Vt = parseFloat($('s-vtune').value);
+    const Q = parseFloat($('s-q').value);
+    const gm = parseFloat($('s-gm').value) * 1e-3;
+
+    $('v-l').textContent = `${(L * 1e9).toFixed(1)} nH`;
+    $('v-cfix').textContent = `${(Cfix * 1e12).toFixed(1)} pF`;
+    $('v-cvmax').textContent = `${(Cvmax * 1e12).toFixed(1)} pF`;
+    $('v-cvmin').textContent = `${(Cvmin * 1e12).toFixed(2)} pF`;
+    $('v-vtune').textContent = `${Vt.toFixed(2)} V`;
+    $('v-q').textContent = `${Q.toFixed(0)}`;
+    $('v-gm').textContent = `${(gm * 1e3).toFixed(1)} mS`;
+
+    const fAt = (v) => 1 / (2 * Math.PI * Math.sqrt(L * (Cfix + cVar(v, Cvmax, Cvmin))));
+    const f0 = fAt(Vt);
+    const fMin = fAt(0);
+    const fMax = fAt(3.0);
+    const tr = (2 * (fMax - fMin) / (fMax + fMin)) * 100;
+    const w0 = 2 * Math.PI * f0;
+    const Rp = Q * w0 * L;
+    const startMargin = gm * Rp;
+    const kvcoLocal = (fAt(Math.min(3, Vt + 0.02)) - fAt(Math.max(0, Vt - 0.02))) / 0.04;
+
+    $('k-f0').textContent = `${(f0 / 1e9).toFixed(3)} GHz`;
+    $('k-tr').textContent = `${tr.toFixed(1)}% (${(fMin / 1e9).toFixed(2)}–${(fMax / 1e9).toFixed(2)} GHz)`;
+    $('k-rp').textContent = `${Rp.toFixed(0)} Ω`;
+    $('k-start').textContent = `${startMargin.toFixed(2)}× ` + (startMargin >= 2 ? '(可靠起振)' : startMargin >= 1 ? '(临界起振)' : '(不起振)');
+    $('k-start').className = 'v ' + (startMargin >= 2 ? 'good' : startMargin >= 1 ? 'warn' : 'bad');
+
+    const cs = css();
+    const pad = { l: 58, r: 18, t: 14, b: 24 };
+
+    // Tuning curve
+    {
+      const { ctx, w, h } = setupCanvas($('c-vco-tune'));
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      const yMin = fMin * 0.94, yMax = fMax * 1.06;
+      const yLbls = [yMax, (yMax + yMin) / 2, yMin].map((v) => `${(v / 1e9).toFixed(2)}G`);
+      drawAxes(ctx, w, h, pad, ['0V', '0.75V', '1.5V', '2.25V', '3.0V'], yLbls);
+
+      ctx.strokeStyle = cs.getPropertyValue('--accent');
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i <= 150; i++) {
+        const v = (3.0 * i) / 150;
+        const fv = fAt(v);
+        const x = pad.l + (v / 3.0) * pw;
+        const y = pad.t + ((yMax - fv) / (yMax - yMin)) * ph;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      const x0 = pad.l + (Vt / 3.0) * pw;
+      const y0 = pad.t + ((yMax - f0) / (yMax - yMin)) * ph;
+      ctx.fillStyle = cs.getPropertyValue('--bad');
+      ctx.beginPath(); ctx.arc(x0, y0, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`KVCO≈${(kvcoLocal / 1e6).toFixed(0)} MHz/V`, Math.min(x0 + 10, w - 145), Math.max(y0 - 8, 22));
+    }
+
+    // Tank impedance |Z(f)|
+    {
+      const { ctx, w, h } = setupCanvas($('c-vco-tank'));
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      const span = Math.max(f0 * 0.25, (3 * f0) / Q);
+      const fl = Math.max(1e6, f0 - span), fh = f0 + span;
+      drawAxes(ctx, w, h, pad,
+        [`${(fl / 1e9).toFixed(2)}G`, `${(f0 / 1e9).toFixed(2)}G`, `${(fh / 1e9).toFixed(2)}G`],
+        [`${Rp.toFixed(0)}Ω`, `${(Rp * 0.5).toFixed(0)}Ω`, '0Ω']
+      );
+
+      // -3dB horizontal line (0.707 Rp)
+      const y3db = pad.t + (1 - 0.7071) * ph;
+      ctx.strokeStyle = cs.getPropertyValue('--warn');
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pad.l, y3db); ctx.lineTo(w - pad.r, y3db); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = cs.getPropertyValue('--accent-2');
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i <= 200; i++) {
+        const f = fl + ((fh - fl) * i) / 200;
+        const detune = Q * (f / f0 - f0 / f);
+        const z = Rp / Math.sqrt(1 + detune * detune);
+        const x = pad.l + (i / 200) * pw;
+        const y = pad.t + (1 - z / Rp) * ph;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = cs.getPropertyValue('--muted');
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`BW = f0/Q = ${((f0 / Q) / 1e6).toFixed(1)} MHz`, w - pad.r - 6, pad.t + 14);
+    }
+  }
+
+  // ==================== 3. BANDGAP ====================
+  const VG0 = 1.205;
+  const T0 = 300.15; // 27 °C
+  const KB_Q = 8.617333e-5; // V/K
+
+  function evalBGR(Tc, Vbe0, areaN, r21, eta) {
+    const T = Tc + 273.15;
+    const Vt = KB_Q * T;
+    const Vbe = VG0 - (VG0 - Vbe0) * (T / T0) - (eta - 1) * Vt * Math.log(T / T0);
+    const Vptat = r21 * Vt * Math.log(areaN);
+    return { Vbe, Vptat, Vref: Vbe + Vptat };
+  }
+
+  function renderBGR() {
+    const Vbe0 = parseFloat($('s-vbe0').value);
+    const areaN = parseFloat($('s-area').value);
+    const r21 = parseFloat($('s-r21').value);
+    const eta = parseFloat($('s-eta').value);
+    const Tprobe = parseFloat($('s-temp').value);
+
+    $('v-vbe0').textContent = `${Vbe0.toFixed(3)} V`;
+    $('v-area').textContent = `${areaN.toFixed(0)}`;
+    $('v-r21').textContent = `${r21.toFixed(1)}`;
+    $('v-eta').textContent = `${eta.toFixed(1)}`;
+    $('v-temp').textContent = `${Tprobe.toFixed(0)} °C`;
+
+    let vmin = Infinity, vmax = -Infinity, tPeak = -40, vPeak = -Infinity;
+    const pts = [];
+    for (let tc = -40; tc <= 125; tc += 1) {
+      const r = evalBGR(tc, Vbe0, areaN, r21, eta);
+      pts.push({ tc, ...r });
+      if (r.Vref < vmin) vmin = r.Vref;
+      if (r.Vref > vmax) { vmax = r.Vref; tPeak = tc; vPeak = r.Vref; }
+    }
+    const atP = evalBGR(Tprobe, Vbe0, areaN, r21, eta);
+    const at27 = evalBGR(27, Vbe0, areaN, r21, eta);
+    const dv = vmax - vmin;
+    const tcPpm = (dv / (at27.Vref * 165)) * 1e6;
+
+    $('k-vref').textContent = `${atP.Vref.toFixed(4)} V`;
+    $('k-tc').textContent = `${tcPpm.toFixed(1)} ppm/°C`;
+    $('k-tc').className = 'v ' + (tcPpm <= 25 ? 'good' : tcPpm <= 80 ? 'warn' : 'bad');
+    $('k-dv').textContent = `${(dv * 1e3).toFixed(2)} mV`;
+    $('k-tzero').textContent = `${tPeak.toFixed(0)} °C (峰 ${vPeak.toFixed(4)}V)`;
+
+    const cs = css();
+    const pad = { l: 58, r: 18, t: 14, b: 24 };
+
+    // Overview plot (0 .. 1.6 V)
+    {
+      const { ctx, w, h } = setupCanvas($('c-bgr-all'));
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      drawAxes(ctx, w, h, pad, ['-40°C', '0°C', '40°C', '80°C', '125°C'], ['1.6V', '1.2V', '0.8V', '0.4V', '0.0V']);
+      const xOf = (tc) => pad.l + ((tc + 40) / 165) * pw;
+      const yOf = (v) => pad.t + ((1.6 - Math.max(0, Math.min(1.6, v))) / 1.6) * ph;
+
+      const drawLine = (key, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const x = xOf(p.tc), y = yOf(p[key]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      };
+      drawLine('Vbe', cs.getPropertyValue('--bad'));
+      drawLine('Vptat', cs.getPropertyValue('--good'));
+      drawLine('Vref', cs.getPropertyValue('--accent'));
+
+      const xp = xOf(Tprobe);
+      ctx.strokeStyle = cs.getPropertyValue('--warn');
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(xp, pad.t); ctx.lineTo(xp, h - pad.b); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Zoomed Vref curvature plot
+    {
+      const { ctx, w, h } = setupCanvas($('c-bgr-zoom'));
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      const margin = Math.max(0.002, dv * 0.25);
+      const yMin = vmin - margin, yMax = vmax + margin;
+      drawAxes(ctx, w, h, pad,
+        ['-40°C', '0°C', '40°C', '80°C', '125°C'],
+        [`${yMax.toFixed(4)}`, `${((yMax + yMin) / 2).toFixed(4)}`, `${yMin.toFixed(4)}`]
+      );
+      const xOf = (tc) => pad.l + ((tc + 40) / 165) * pw;
+      const yOf = (v) => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
+
+      ctx.strokeStyle = cs.getPropertyValue('--accent');
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = xOf(p.tc), y = yOf(p.Vref);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      const xp = xOf(Tprobe), yp = yOf(atP.Vref);
+      ctx.fillStyle = cs.getPropertyValue('--warn');
+      ctx.beginPath(); ctx.arc(xp, yp, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`T=${Tprobe}°C: ${atP.Vref.toFixed(4)}V`, Math.min(xp + 8, w - 150), Math.max(yp - 8, 22));
+    }
+  }
+
+  $('bgr-opt').addEventListener('click', () => {
+    // dVbe/dT at T0 = -(VG0 - Vbe0)/T0 - (eta - 1)*KB_Q
+    // dVptat/dT = r21 * KB_Q * ln(areaN)
+    const Vbe0 = parseFloat($('s-vbe0').value);
+    const areaN = parseFloat($('s-area').value);
+    const eta = parseFloat($('s-eta').value);
+    const slopeVbe = (VG0 - Vbe0) / T0 + (eta - 1) * KB_Q;
+    const r21opt = slopeVbe / (KB_Q * Math.log(areaN));
+    $('s-r21').value = Math.max(4.0, Math.min(18.0, r21opt)).toFixed(1);
+    renderBGR();
+  });
+
+  function renderAll() {
+    renderPLL();
+    renderVCO();
+    renderBGR();
+  }
+
+  document.querySelectorAll('input[type="range"]').forEach((el) => {
+    el.addEventListener('input', renderAll);
+  });
+  window.addEventListener('resize', renderAll);
+  renderAll();
+})();
+</script>
+</body>
+</html>

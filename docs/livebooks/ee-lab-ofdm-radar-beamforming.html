@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OFDM 多载波、ULA 波束成形与 FMCW 雷达 2D-FFT/CFAR 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --acc:#38bdf8; --acc2:#34d399; --warn:#fbbf24; --err:#f87171; --purp:#a78bfa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1180px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .canvas-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media(max-width:720px){ .canvas-grid{ grid-template-columns:1fr; } }
+  canvas { width:100%; height:330px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:11px; }
+  .btn { padding:6px 11px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; }
+  .btn.active, .btn:hover { background:var(--acc2); color:#0f172a; border-color:var(--acc2); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>OFDM 多载波、ULA 波束成形与 FMCW 雷达 2D-FFT/CFAR 实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Gallager + Zhang + Lyons + Fessler + Kuo · 子载波正交与 CP 单抽头均衡 · 极坐标/直角坐标阵因子与栅瓣 · Range-Doppler 2D-FFT &amp; CA-CFAR</div>
+    </div>
+    <span class="badge">信号与 DSP · Livebook #5 (KP 313–317)</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tOfdm" onclick="switchTab('ofdm')">1. OFDM 正交子载波与 CP 单抽头均衡</button>
+    <button class="tab" id="tUla" onclick="switchTab('ula')">2. ULA 相控阵波束成形与栅瓣</button>
+    <button class="tab" id="tFmcw" onclick="switchTab('fmcw')">3. FMCW 2D-FFT 测距测速与 CA-CFAR</button>
+  </div>
+
+  <!-- Panel 1: OFDM Subcarrier Orthogonality & CP Multipath Equalizer -->
+  <div class="panel active" id="pOfdm">
+    <div class="card">
+      <div class="ctrl"><label>子载波数 N <b id="vOfdmN">32</b></label><input id="sOfdmN" type="range" min="16" max="64" step="16" value="32"></div>
+      <div class="ctrl"><label>循环前缀长度 N<sub>cp</sub> (样点) <b id="vCp">8</b></label><input id="sCp" type="range" min="0" max="16" step="1" value="8"></div>
+      <div class="ctrl"><label>多径信道抽头数 L (最大时延 L−1) <b id="vL">6</b></label><input id="sL" type="range" min="1" max="12" step="1" value="6"></div>
+      <div class="ctrl"><label>载波频偏 CFO ε = Δf / Δf<sub>sub</sub> <b id="vCfo">0.00</b></label><input id="sCfo" type="range" min="0.00" max="0.35" step="0.01" value="0.00"></div>
+      <div class="ctrl"><label>信道 SNR (dB) <b id="vOfdmSnr">20</b></label><input id="sOfdmSnr" type="range" min="4" max="32" step="1" value="20"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bEqOn" onclick="setOfdmEq(true)">1-Tap 频域均衡 ON</button>
+        <button class="btn" id="bEqOff" onclick="setOfdmEq(false)">关闭均衡 (原始接收)</button>
+        <button class="btn" onclick="drawOfdm(true)">重随机多径</button>
+      </div>
+      <div class="note">
+        <b>核心机理：</b>当 N<sub>cp</sub> ≥ L − 1 时，线性卷积在去 CP 后等价于<b>圆周卷积</b>，频域彻底解耦为 Y[k] = H[k]X[k] + W[k]，仅需单抽头除法 X̂[k] = Y[k]/H[k] 即可消除频率选择性衰落。试将 N<sub>cp</sub> 调小于 L − 1 或增大 CFO ε，观察正交性破坏导致的星弥散 (ISI/ICI)。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">CP 保护状态</div><div class="kpi-v" id="kOfdmCp">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CP 频谱效率 η</div><div class="kpi-v" id="kOfdmEff">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">均衡后 EVM</div><div class="kpi-v" id="kOfdmEvm">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">有效 SINR</div><div class="kpi-v" id="kOfdmSinr">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cvOfdmSpec" width="420" height="330"></canvas>
+        <canvas id="cvOfdmConst" width="420" height="330"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：相邻子载波 sinc 正交谱与信道 |H[k]|</span>
+        <span><i class="dot" style="background:#f87171"></i>右图：均衡前多径旋转星座</span>
+        <span><i class="dot" style="background:#34d399"></i>右图：1-Tap 均衡后 QPSK 星座</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 2: ULA Phased-Array Beamforming -->
+  <div class="panel" id="pUla">
+    <div class="card">
+      <div class="ctrl"><label>阵元数量 M <b id="vUlaM">8</b></label><input id="sUlaM" type="range" min="2" max="16" step="1" value="8"></div>
+      <div class="ctrl"><label>阵元间距 d / λ <b id="vUlaD">0.50</b></label><input id="sUlaD" type="range" min="0.25" max="1.25" step="0.05" value="0.50"></div>
+      <div class="ctrl"><label>期望指向角 θ<sub>0</sub> (°) <b id="vUlaTh0">20</b></label><input id="sUlaTh0" type="range" min="-70" max="70" step="2" value="20"></div>
+      <div class="ctrl"><label>干扰来波角 θ<sub>i</sub> (°) <b id="vUlaThi">-35</b></label><input id="sUlaThi" type="range" min="-75" max="75" step="2" value="-35"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bBfDas" onclick="setBfMode('das')">常规波束 (DAS)</button>
+        <button class="btn" id="bBfHann" onclick="setBfMode('hann')">Hann 加窗低旁瓣</button>
+        <button class="btn" id="bBfMvdr" onclick="setBfMode('mvdr')">MVDR 自适应零陷</button>
+      </div>
+      <div class="note">
+        <b>空间采样定理：</b>ULA 阵元间距 d ≤ λ/2 时在 [−90°, 90°] 内无空间混叠（栅瓣）。增大 M 使主瓣按 ~0.886·λ/(M·d) 变窄、阵列增益达 10log<sub>10</sub>M dB；切换到 <b>MVDR</b> 可在干扰角 θ<sub>i</sub> 处自动挖出深零陷，同时保持期望方向 θ<sub>0</sub> 增益为 0 dB。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">3 dB 波束宽度 HPBW</div><div class="kpi-v" id="kUlaHpbw">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">最大旁瓣电平 SLL</div><div class="kpi-v" id="kUlaSll">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">理论阵增益</div><div class="kpi-v" id="kUlaGain">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">栅瓣状态</div><div class="kpi-v" id="kUlaGrate">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cvUlaPolar" width="420" height="330"></canvas>
+        <canvas id="cvUlaCart" width="420" height="330"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：极坐标方向图 |AF(θ)| (dB)</span>
+        <span><i class="dot" style="background:#34d399"></i>期望指向 θ<sub>0</sub></span>
+        <span><i class="dot" style="background:#f87171"></i>干扰来波 θ<sub>i</sub>（MVDR 零陷对准处）</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 3: FMCW Range-Doppler 2D-FFT & CA-CFAR -->
+  <div class="panel" id="pFmcw">
+    <div class="card">
+      <div class="ctrl"><label>调频带宽 B (MHz) <b id="vBw">300</b></label><input id="sBw" type="range" min="100" max="1000" step="50" value="300"></div>
+      <div class="ctrl"><label>目标 1 距离 R<sub>1</sub> (m) <b id="vR1">12.0</b></label><input id="sR1" type="range" min="3.0" max="28.0" step="0.5" value="12.0"></div>
+      <div class="ctrl"><label>目标 1 速度 v<sub>1</sub> (m/s) <b id="vV1">6.0</b></label><input id="sV1" type="range" min="-14.0" max="14.0" step="1.0" value="6.0"></div>
+      <div class="ctrl"><label>目标 2 距离 R<sub>2</sub> (m) <b id="vR2">20.5</b></label><input id="sR2" type="range" min="3.0" max="28.0" step="0.5" value="20.5"></div>
+      <div class="ctrl"><label>目标 2 速度 v<sub>2</sub> (m/s) <b id="vV2">-7.0</b></label><input id="sV2" type="range" min="-14.0" max="14.0" step="1.0" value="-7.0"></div>
+      <div class="ctrl"><label>杂波噪底 (dB) <b id="vNoise">-16</b></label><input id="sNoise" type="range" min="-28" max="-4" step="1" value="-16"></div>
+      <div class="ctrl"><label>CA-CFAR 虚警率 log<sub>10</sub>(P<sub>fa</sub>) <b id="vPfa">-4</b></label><input id="sPfa" type="range" min="-6" max="-2" step="0.5" value="-4"></div>
+      <div class="btn-row">
+        <button class="btn" onclick="drawFmcw(true)">刷新杂波样本</button>
+      </div>
+      <div class="note">
+        <b>2D-FFT + CA-CFAR：</b>快时间维 FFT 提取拍频 f<sub>b</sub> = 2SR/c 得距离，慢时间维 FFT 提取跨 Chirp 多普勒相移 Δφ = 4πvT<sub>c</sub>/λ 得速度；右侧滑窗 CA-CFAR 跳过保护单元、估计两侧训练单元局部噪声均值并乘以因子 α = N<sub>ref</sub>(P<sub>fa</sub><sup>−1/N<sub>ref</sub></sup> − 1) 生成自适应检测门限。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">距离分辨率 ΔR</div><div class="kpi-v" id="kFmcwDr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">最大无模糊速度</div><div class="kpi-v" id="kFmcwVmax">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CFAR 门限因子 α</div><div class="kpi-v" id="kFmcwAlpha">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">CFAR 检测峰数</div><div class="kpi-v" id="kFmcwDet">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cvRdMap" width="420" height="330"></canvas>
+        <canvas id="cvCfar" width="420" height="330"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：2D Range-Doppler 热力图 (绿圈=CFAR 检出)</span>
+        <span><i class="dot" style="background:#fbbf24"></i>右图：CA-CFAR 自适应门限曲线</span>
+        <span><i class="dot" style="background:#34d399"></i>右图：越限检测目标峰</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let ofdmEq = true;
+let bfMode = 'das';
+let ofdmSeed = 42;
+let fmcwSeed = 101;
+
+function lcg(seed) {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+}
+function randn(rng) {
+  let u = 0, v = 0;
+  while (u === 0) u = rng();
+  while (v === 0) v = rng();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function switchTab(name) {
+  ['ofdm','ula','fmcw'].forEach(t => {
+    $('p' + t[0].toUpperCase() + t.slice(1)).classList.toggle('active', t === name);
+    $('t' + t[0].toUpperCase() + t.slice(1)).classList.toggle('active', t === name);
+  });
+  if (name === 'ofdm') drawOfdm(false);
+  if (name === 'ula') drawUla();
+  if (name === 'fmcw') drawFmcw(false);
+}
+
+/* ================= 1. OFDM & CYCLIC PREFIX ================= */
+function setOfdmEq(on) {
+  ofdmEq = on;
+  $('bEqOn').classList.toggle('active', on);
+  $('bEqOff').classList.toggle('active', !on);
+  drawOfdm(false);
+}
+
+function dft(re, im, inv) {
+  const N = re.length;
+  const oRe = new Float64Array(N), oIm = new Float64Array(N);
+  const sign = inv ? 1 : -1;
+  const scale = inv ? 1 / Math.sqrt(N) : 1 / Math.sqrt(N);
+  for (let k = 0; k < N; k++) {
+    let sr = 0, si = 0;
+    for (let n = 0; n < N; n++) {
+      const ang = sign * 2 * Math.PI * k * n / N;
+      const c = Math.cos(ang), s = Math.sin(ang);
+      sr += re[n] * c - im[n] * s;
+      si += re[n] * s + im[n] * c;
+    }
+    oRe[k] = sr * scale;
+    oIm[k] = si * scale;
+  }
+  return [oRe, oIm];
+}
+
+function drawOfdm(reseed) {
+  if (reseed) ofdmSeed = (ofdmSeed * 7 + 13) % 9973;
+  const N = parseInt($('sOfdmN').value, 10);
+  const Ncp = parseInt($('sCp').value, 10);
+  const L = parseInt($('sL').value, 10);
+  const cfo = parseFloat($('sCfo').value);
+  const snrDb = parseFloat($('sOfdmSnr').value);
+
+  $('vOfdmN').textContent = N;
+  $('vCp').textContent = Ncp;
+  $('vL').textContent = L;
+  $('vCfo').textContent = cfo.toFixed(2);
+  $('vOfdmSnr').textContent = snrDb;
+
+  const rng = lcg(ofdmSeed);
+  // Generate multipath channel h[0..L-1] with exponential PDP
+  const hRe = new Float64Array(L), hIm = new Float64Array(L);
+  let pSum = 0;
+  for (let l = 0; l < L; l++) {
+    const decay = Math.exp(-0.35 * l);
+    hRe[l] = (l === 0 ? 0.9 : 0.65 * randn(rng)) * decay;
+    hIm[l] = (l === 0 ? 0.15 : 0.65 * randn(rng)) * decay;
+    pSum += hRe[l] * hRe[l] + hIm[l] * hIm[l];
+  }
+  const normH = Math.sqrt(pSum);
+  for (let l = 0; l < L; l++) { hRe[l] /= normH; hIm[l] /= normH; }
+
+  // Channel frequency response H[k]
+  const hPadRe = new Float64Array(N), hPadIm = new Float64Array(N);
+  for (let l = 0; l < L; l++) { hPadRe[l] = hRe[l]; hPadIm[l] = hIm[l]; }
+  const [HRe, HIm] = dft(hPadRe, hPadIm, false);
+  for (let k = 0; k < N; k++) { HRe[k] *= Math.sqrt(N); HIm[k] *= Math.sqrt(N); }
+
+  // Simulate 4 consecutive OFDM symbols (QPSK) to capture real ISI when Ncp < L-1
+  const nSym = 4;
+  const symLen = N + Ncp;
+  const txRe = new Float64Array(nSym * symLen), txIm = new Float64Array(nSym * symLen);
+  const XallRe = [], XallIm = [];
+  for (let s = 0; s < nSym; s++) {
+    const Xr = new Float64Array(N), Xi = new Float64Array(N);
+    for (let k = 0; k < N; k++) {
+      Xr[k] = (rng() < 0.5 ? 1 : -1) / Math.SQRT2;
+      Xi[k] = (rng() < 0.5 ? 1 : -1) / Math.SQRT2;
+    }
+    XallRe.push(Xr); XallIm.push(Xi);
+    const [xr, xi] = dft(Xr, Xi, true);
+    const base = s * symLen;
+    for (let i = 0; i < Ncp; i++) {
+      txRe[base + i] = xr[N - Ncp + i];
+      txIm[base + i] = xi[N - Ncp + i];
+    }
+    for (let i = 0; i < N; i++) {
+      txRe[base + Ncp + i] = xr[i];
+      txIm[base + Ncp + i] = xi[i];
+    }
+  }
+
+  // Linear convolution + CFO + AWGN
+  const sigma = Math.pow(10, -snrDb / 20) / Math.SQRT2;
+  const rxRe = new Float64Array(txRe.length), rxIm = new Float64Array(txIm.length);
+  for (let n = 0; n < txRe.length; n++) {
+    let yr = 0, yi = 0;
+    for (let l = 0; l < L; l++) {
+      if (n - l >= 0) {
+        yr += hRe[l] * txRe[n - l] - hIm[l] * txIm[n - l];
+        yi += hRe[l] * txIm[n - l] + hIm[l] * txRe[n - l];
+      }
+    }
+    const ph = 2 * Math.PI * cfo * (n % symLen) / N;
+    const cp = Math.cos(ph), sp = Math.sin(ph);
+    rxRe[n] = yr * cp - yi * sp + sigma * randn(rng);
+    rxIm[n] = yr * sp + yi * cp + sigma * randn(rng);
+  }
+
+  // Demodulate symbols 1..nSym-1 (after steady-state ISI from previous symbol)
+  const rawPts = [], eqPts = [];
+  let errPow = 0, sigPow = 0;
+  for (let s = 1; s < nSym; s++) {
+    const base = s * symLen + Ncp;
+    const yr = rxRe.slice(base, base + N), yi = rxIm.slice(base, base + N);
+    const [Yr, Yi] = dft(yr, yi, false);
+    for (let k = 0; k < N; k++) {
+      rawPts.push([Yr[k], Yi[k]]);
+      const h2 = HRe[k] * HRe[k] + HIm[k] * HIm[k] + 1e-6;
+      const zr = (Yr[k] * HRe[k] + Yi[k] * HIm[k]) / h2;
+      const zi = (Yi[k] * HRe[k] - Yr[k] * HIm[k]) / h2;
+      eqPts.push([zr, zi]);
+      const er = (ofdmEq ? zr : Yr[k]) - XallRe[s][k];
+      const ei = (ofdmEq ? zi : Yi[k]) - XallIm[s][k];
+      errPow += er * er + ei * ei;
+      sigPow += XallRe[s][k] * XallRe[s][k] + XallIm[s][k] * XallIm[s][k];
+    }
+  }
+  const evm = Math.sqrt(errPow / sigPow) * 100;
+  const effSinr = 10 * Math.log10(sigPow / Math.max(errPow, 1e-9));
+  const cpOk = Ncp >= (L - 1);
+
+  $('kOfdmCp').textContent = cpOk ? '无 ISI (CP 充足)' : '发生 ISI (CP 不足)';
+  $('kOfdmCp').style.color = cpOk ? '#34d399' : '#f87171';
+  $('kOfdmEff').textContent = (100 * N / (N + Ncp)).toFixed(1) + '%';
+  $('kOfdmEvm').textContent = evm.toFixed(1) + '%';
+  $('kOfdmSinr').textContent = effSinr.toFixed(1) + ' dB';
+
+  // Left canvas: Sinc subcarrier orthogonality (top) + |H[k]| (bottom)
+  const c1 = $('cvOfdmSpec'), g1 = c1.getContext('2d');
+  g1.clearRect(0, 0, c1.width, c1.height);
+  g1.fillStyle = '#94a3b8'; g1.font = '11.5px ui-monospace,monospace';
+  g1.fillText('正交子载波 sinc 谱 (CFO ε = ' + cfo.toFixed(2) + ')', 14, 20);
+  const colors = ['#38bdf8', '#34d399', '#fbbf24', '#a78bfa', '#f87171'];
+  for (let sc = 0; sc < 5; sc++) {
+    g1.strokeStyle = colors[sc]; g1.lineWidth = 1.6; g1.beginPath();
+    for (let px = 14; px <= 406; px++) {
+      const f = -1.5 + (px - 14) / 392 * 7.0;
+      const x = f - sc - cfo;
+      const val = Math.abs(x) < 1e-4 ? 1 : Math.abs(Math.sin(Math.PI * x) / (Math.PI * x));
+      const py = 142 - val * 106;
+      if (px === 14) g1.moveTo(px, py); else g1.lineTo(px, py);
+    }
+    g1.stroke();
+  }
+  // Subcarrier sampling lines
+  g1.strokeStyle = 'rgba(226,232,240,0.22)'; g1.setLineDash([3, 3]);
+  for (let sc = 0; sc < 5; sc++) {
+    const px = 14 + (sc + 1.5) / 7.0 * 392;
+    g1.beginPath(); g1.moveTo(px, 32); g1.lineTo(px, 146); g1.stroke();
+  }
+  g1.setLineDash([]);
+
+  // Bottom half: Channel frequency response |H[k]| (dB)
+  g1.fillStyle = '#94a3b8'; g1.fillText('多径信道频响 |H[k]| (dB, L=' + L + ')', 14, 174);
+  g1.strokeStyle = '#334155'; g1.strokeRect(14, 184, 392, 128);
+  g1.strokeStyle = '#38bdf8'; g1.lineWidth = 2; g1.beginPath();
+  for (let k = 0; k < N; k++) {
+    const magDb = 20 * Math.log10(Math.hypot(HRe[k], HIm[k]) + 1e-4);
+    const clamped = Math.max(-24, Math.min(8, magDb));
+    const px = 14 + (k / (N - 1)) * 392;
+    const py = 184 + (8 - clamped) / 32 * 128;
+    if (k === 0) g1.moveTo(px, py); else g1.lineTo(px, py);
+  }
+  g1.stroke();
+
+  // Right canvas: Constellation diagram
+  const c2 = $('cvOfdmConst'), g2 = c2.getContext('2d');
+  g2.clearRect(0, 0, c2.width, c2.height);
+  const cx = c2.width / 2, cy = c2.height / 2 + 6, sc = 115;
+  g2.strokeStyle = '#334155'; g2.lineWidth = 1;
+  g2.beginPath(); g2.moveTo(16, cy); g2.lineTo(c2.width - 16, cy); g2.moveTo(cx, 28); g2.lineTo(cx, c2.height - 16); g2.stroke();
+  g2.fillStyle = '#94a3b8'; g2.font = '11.5px ui-monospace,monospace';
+  g2.fillText('QPSK 接收星座 (' + (ofdmEq ? '1-Tap ZF 均衡后' : '未均衡原始接收') + ')', 14, 20);
+
+  // Ideal QPSK targets
+  g2.strokeStyle = '#fbbf24'; g2.lineWidth = 1.6;
+  [[-1,-1],[-1,1],[1,-1],[1,1]].forEach(([a,b]) => {
+    const x = cx + a / Math.SQRT2 * sc, y = cy - b / Math.SQRT2 * sc;
+    g2.beginPath(); g2.arc(x, y, 6, 0, 2 * Math.PI); g2.stroke();
+  });
+
+  // Plot raw points subtly + active points brightly
+  if (ofdmEq) {
+    g2.fillStyle = 'rgba(248,113,113,0.35)';
+    rawPts.forEach(([x, y]) => {
+      g2.beginPath(); g2.arc(cx + x * sc, cy - y * sc, 2.3, 0, 2 * Math.PI); g2.fill();
+    });
+    g2.fillStyle = '#34d399';
+    eqPts.forEach(([x, y]) => {
+      g2.beginPath(); g2.arc(cx + x * sc, cy - y * sc, 3.1, 0, 2 * Math.PI); g2.fill();
+    });
+  } else {
+    g2.fillStyle = '#f87171';
+    rawPts.forEach(([x, y]) => {
+      g2.beginPath(); g2.arc(cx + x * sc, cy - y * sc, 3.1, 0, 2 * Math.PI); g2.fill();
+    });
+  }
+}
+
+/* ================= 2. ULA BEAMFORMING ================= */
+function setBfMode(m) {
+  bfMode = m;
+  ['Das','Hann','Mvdr'].forEach(k => $('bBf' + k).classList.toggle('active', k.toLowerCase() === m));
+  drawUla();
+}
+
+function drawUla() {
+  const M = parseInt($('sUlaM').value, 10);
+  const d = parseFloat($('sUlaD').value);
+  const th0 = parseFloat($('sUlaTh0').value);
+  const thi = parseFloat($('sUlaThi').value);
+  $('vUlaM').textContent = M;
+  $('vUlaD').textContent = d.toFixed(2);
+  $('vUlaTh0').textContent = th0;
+  $('vUlaThi').textContent = thi;
+
+  const rad0 = th0 * Math.PI / 180;
+  const radi = thi * Math.PI / 180;
+
+  // Steering vector a(theta)
+  const steer = rad => {
+    const ar = new Float64Array(M), ai = new Float64Array(M);
+    for (let m = 0; m < M; m++) {
+      const ph = -2 * Math.PI * m * d * Math.sin(rad);
+      ar[m] = Math.cos(ph); ai[m] = Math.sin(ph);
+    }
+    return [ar, ai];
+  };
+
+  const [a0r, a0i] = steer(rad0);
+  const [air, aii] = steer(radi);
+  const wr = new Float64Array(M), wi = new Float64Array(M);
+
+  if (bfMode === 'das') {
+    for (let m = 0; m < M; m++) { wr[m] = a0r[m] / M; wi[m] = a0i[m] / M; }
+  } else if (bfMode === 'hann') {
+    let wSum = 0;
+    const tap = new Float64Array(M);
+    for (let m = 0; m < M; m++) {
+      tap[m] = M > 1 ? 0.54 - 0.46 * Math.cos(2 * Math.PI * m / (M - 1)) : 1;
+      wSum += tap[m];
+    }
+    for (let m = 0; m < M; m++) { wr[m] = a0r[m] * tap[m] / wSum; wi[m] = a0i[m] * tap[m] / wSum; }
+  } else {
+    // Closed-form rank-1 Sherman-Morrison MVDR: R = sigma2*I + Pi * ai * ai^H
+    // R^-1 a0 = (1/sigma2) [ a0 - (Pi/(sigma2 + Pi*M)) * (ai^H a0) * ai ]
+    const s2 = 0.01, Pi = 100.0;
+    let dotR = 0, dotI = 0;
+    for (let m = 0; m < M; m++) {
+      dotR += air[m] * a0r[m] + aii[m] * a0i[m];
+      dotI += air[m] * a0i[m] - aii[m] * a0r[m];
+    }
+    const beta = Pi / (s2 + Pi * M);
+    const vr = new Float64Array(M), vi = new Float64Array(M);
+    for (let m = 0; m < M; m++) {
+      const pr = dotR * air[m] - dotI * aii[m];
+      const pi = dotR * aii[m] + dotI * air[m];
+      vr[m] = (a0r[m] - beta * pr) / s2;
+      vi[m] = (a0i[m] - beta * pi) / s2;
+    }
+    // Normalize so w^H a0 = 1
+    let denR = 0, denI = 0;
+    for (let m = 0; m < M; m++) {
+      denR += vr[m] * a0r[m] + vi[m] * a0i[m];
+      denI += vr[m] * a0i[m] - vi[m] * a0r[m];
+    }
+    const den2 = denR * denR + denI * denI + 1e-12;
+    for (let m = 0; m < M; m++) {
+      wr[m] = (vr[m] * denR + vi[m] * denI) / den2;
+      wi[m] = (vi[m] * denR - vr[m] * denI) / den2;
+    }
+  }
+
+  // Evaluate pattern over [-90, 90]
+  const nPts = 361;
+  const angs = [], patDb = [];
+  let maxDb = -999;
+  for (let i = 0; i < nPts; i++) {
+    const deg = -90 + i * 0.5;
+    const [ar, ai] = steer(deg * Math.PI / 180);
+    let pr = 0, pi = 0;
+    for (let m = 0; m < M; m++) {
+      pr += wr[m] * ar[m] + wi[m] * ai[m];
+      pi += wr[m] * ai[m] - wi[m] * ar[m];
+    }
+    const db = 20 * Math.log10(Math.hypot(pr, pi) + 1e-6);
+    angs.push(deg); patDb.push(db);
+    if (db > maxDb) maxDb = db;
+  }
+  for (let i = 0; i < nPts; i++) patDb[i] -= maxDb;
+
+  // Estimate HPBW around th0 and max sidelobe
+  const idx0 = Math.round((th0 + 90) * 2);
+  let left = idx0, right = idx0;
+  while (left > 0 && patDb[left] > -3) left--;
+  while (right < nPts - 1 && patDb[right] > -3) right++;
+  const hpbw = (right - left) * 0.5;
+
+  // Sidelobe level outside mainlobe
+  let sll = -45;
+  for (let i = 1; i < nPts - 1; i++) {
+    if (Math.abs(angs[i] - th0) > Math.max(hpbw * 1.4, 8)) {
+      if (patDb[i] > patDb[i - 1] && patDb[i] >= patDb[i + 1] && patDb[i] > sll) sll = patDb[i];
+    }
+  }
+  const hasGrating = (d * (1 + Math.abs(Math.sin(rad0)))) >= 1.0;
+
+  $('kUlaHpbw').textContent = hpbw.toFixed(1) + '°';
+  $('kUlaSll').textContent = sll.toFixed(1) + ' dB';
+  $('kUlaGain').textContent = (10 * Math.log10(M)).toFixed(1) + ' dB';
+  $('kUlaGrate').textContent = hasGrating ? '出现栅瓣!' : '无栅瓣';
+  $('kUlaGrate').style.color = hasGrating ? '#f87171' : '#34d399';
+
+  // Left canvas: Polar beam pattern (upper semicircle -90° to +90°)
+  const c1 = $('cvUlaPolar'), g1 = c1.getContext('2d');
+  g1.clearRect(0, 0, c1.width, c1.height);
+  const cx = c1.width / 2, cy = c1.height - 34, R = 170;
+  g1.fillStyle = '#94a3b8'; g1.font = '11.5px ui-monospace,monospace';
+  g1.fillText('极坐标方向图 (-40 dB ~ 0 dB)', 14, 20);
+
+  g1.strokeStyle = '#334155'; g1.lineWidth = 1;
+  [0.25, 0.5, 0.75, 1.0].forEach(f => {
+    g1.beginPath(); g1.arc(cx, cy, R * f, Math.PI, 2 * Math.PI); g1.stroke();
+  });
+  [-60, -30, 0, 30, 60].forEach(deg => {
+    const a = (deg - 90) * Math.PI / 180;
+    g1.beginPath(); g1.moveTo(cx, cy); g1.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g1.stroke();
+    g1.fillText(deg + '°', cx + (R + 14) * Math.cos(a) - 10, cy + (R + 14) * Math.sin(a) + 4);
+  });
+
+  // Target & Interferer rays
+  const drawRay = (deg, col) => {
+    const a = (deg - 90) * Math.PI / 180;
+    g1.strokeStyle = col; g1.lineWidth = 1.6; g1.setLineDash([4, 4]);
+    g1.beginPath(); g1.moveTo(cx, cy); g1.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g1.stroke();
+    g1.setLineDash([]);
+  };
+  drawRay(th0, '#34d399');
+  drawRay(thi, '#f87171');
+
+  g1.strokeStyle = '#38bdf8'; g1.lineWidth = 2.2; g1.beginPath();
+  for (let i = 0; i < nPts; i++) {
+    const rNorm = Math.max(0, (patDb[i] + 40) / 40);
+    const a = (angs[i] - 90) * Math.PI / 180;
+    const x = cx + R * rNorm * Math.cos(a), y = cy + R * rNorm * Math.sin(a);
+    if (i === 0) g1.moveTo(x, y); else g1.lineTo(x, y);
+  }
+  g1.stroke();
+
+  // Right canvas: Cartesian dB plot
+  const c2 = $('cvUlaCart'), g2 = c2.getContext('2d');
+  g2.clearRect(0, 0, c2.width, c2.height);
+  g2.fillStyle = '#94a3b8'; g2.font = '11.5px ui-monospace,monospace';
+  g2.fillText('直角坐标阵因子 |AF(θ)| (dB)', 14, 20);
+  const padL = 36, padR = 14, padT = 32, padB = 30;
+  const W = c2.width - padL - padR, H = c2.height - padT - padB;
+  g2.strokeStyle = '#334155'; g2.strokeRect(padL, padT, W, H);
+
+  for (let db = 0; db >= -40; db -= 10) {
+    const y = padT + (-db / 40) * H;
+    g2.strokeStyle = 'rgba(51,65,85,0.6)'; g2.beginPath(); g2.moveTo(padL, y); g2.lineTo(padL + W, y); g2.stroke();
+    g2.fillStyle = '#94a3b8'; g2.fillText(db, 6, y + 4);
+  }
+  // Markers for th0 and thi
+  const x0 = padL + (th0 + 90) / 180 * W;
+  const xi = padL + (thi + 90) / 180 * W;
+  g2.strokeStyle = '#34d399'; g2.setLineDash([4,4]); g2.beginPath(); g2.moveTo(x0, padT); g2.lineTo(x0, padT + H); g2.stroke();
+  g2.strokeStyle = '#f87171'; g2.beginPath(); g2.moveTo(xi, padT); g2.lineTo(xi, padT + H); g2.stroke();
+  g2.setLineDash([]);
+
+  g2.strokeStyle = '#38bdf8'; g2.lineWidth = 2; g2.beginPath();
+  for (let i = 0; i < nPts; i++) {
+    const x = padL + (angs[i] + 90) / 180 * W;
+    const dbClamped = Math.max(-40, Math.min(0, patDb[i]));
+    const y = padT + (-dbClamped / 40) * H;
+    if (i === 0) g2.moveTo(x, y); else g2.lineTo(x, y);
+  }
+  g2.stroke();
+}
+
+/* ================= 3. FMCW 2D-FFT & CA-CFAR ================= */
+function drawFmcw(reseed) {
+  if (reseed) fmcwSeed = (fmcwSeed * 11 + 29) % 9973;
+  const B_mhz = parseFloat($('sBw').value);
+  const R1 = parseFloat($('sR1').value), V1 = parseFloat($('sV1').value);
+  const R2 = parseFloat($('sR2').value), V2 = parseFloat($('sV2').value);
+  const noiseDb = parseFloat($('sNoise').value);
+  const logPfa = parseFloat($('sPfa').value);
+
+  $('vBw').textContent = B_mhz;
+  $('vR1').textContent = R1.toFixed(1); $('vV1').textContent = V1.toFixed(1);
+  $('vR2').textContent = R2.toFixed(1); $('vV2').textContent = V2.toFixed(1);
+  $('vNoise').textContent = noiseDb;
+  $('vPfa').textContent = logPfa.toFixed(1);
+
+  const c0 = 3e8, fc = 77e9, lam = c0 / fc;
+  const B = B_mhz * 1e6;
+  const dR = c0 / (2 * B);
+  const Nr = 64, Nd = 32; // Fast-time samples x Slow-time chirps
+  const Tc = 60e-6;
+  const vMax = lam / (4 * Tc);
+  const Rmax = 32.0; // Display range span in meters
+  const fsBeat = (2 * B / Tc) * (Rmax / c0) * 2; // Ensure Rmax maps inside Nr bins
+
+  const rng = lcg(fmcwSeed);
+  const noiseAmp = Math.pow(10, noiseDb / 20);
+  const targets = [
+    { r: R1, v: V1, a: 1.0 },
+    { r: R2, v: V2, a: 0.72 }
+  ];
+
+  // Generate 2D beat signal matrix [Nd][Nr] with Hann window
+  const sRe = Array.from({ length: Nd }, () => new Float64Array(Nr));
+  const sIm = Array.from({ length: Nd }, () => new Float64Array(Nr));
+  for (let m = 0; m < Nd; m++) {
+    const wm = 0.5 - 0.5 * Math.cos(2 * Math.PI * m / (Nd - 1));
+    for (let n = 0; n < Nr; n++) {
+      const wn = 0.5 - 0.5 * Math.cos(2 * Math.PI * n / (Nr - 1));
+      let re = noiseAmp * randn(rng), im = noiseAmp * randn(rng);
+      for (const t of targets) {
+        const kr = (t.r / Rmax) * (Nr / 2); // Normalized range bin in [0, Nr/2)
+        const fd = (2 * t.v / lam) * Tc;    // Cycles per chirp
+        const ph = 2 * Math.PI * (kr * n / Nr + fd * m);
+        re += t.a * Math.cos(ph);
+        im += t.a * Math.sin(ph);
+      }
+      sRe[m][n] = re * wm * wn;
+      sIm[m][n] = im * wm * wn;
+    }
+  }
+
+  // Range FFT (along Nr)
+  const rRe = [], rIm = [];
+  for (let m = 0; m < Nd; m++) {
+    const [oR, oI] = dft(sRe[m], sIm[m], false);
+    rRe.push(oR); rIm.push(oI);
+  }
+
+  // Doppler FFT (along Nd) for first Nr/2 range bins (positive ranges)
+  const nRbins = Nr / 2;
+  const rdPow = Array.from({ length: Nd }, () => new Float64Array(nRbins));
+  let maxPow = 1e-12;
+  for (let kr = 0; kr < nRbins; kr++) {
+    const colR = new Float64Array(Nd), colI = new Float64Array(Nd);
+    for (let m = 0; m < Nd; m++) { colR[m] = rRe[m][kr]; colI[m] = rIm[m][kr]; }
+    const [dR_arr, dI_arr] = dft(colR, colI, false);
+    for (let kd = 0; kd < Nd; kd++) {
+      const shift = (kd + Nd / 2) % Nd; // FFT shift Doppler
+      const p = dR_arr[kd] * dR_arr[kd] + dI_arr[kd] * dI_arr[kd];
+      rdPow[shift][kr] = p;
+      if (p > maxPow) maxPow = p;
+    }
+  }
+
+  // Collapse Doppler max per range bin for 1D Range Profile + CA-CFAR
+  const rangeProf = new Float64Array(nRbins);
+  const bestDop = new Int32Array(nRbins);
+  for (let kr = 0; kr < nRbins; kr++) {
+    let best = 0, bi = 0;
+    for (let kd = 0; kd < Nd; kd++) {
+      if (rdPow[kd][kr] > best) { best = rdPow[kd][kr]; bi = kd; }
+    }
+    rangeProf[kr] = best;
+    bestDop[kr] = bi;
+  }
+
+  const Nguard = 2, Ntrain = 6, Nref = 2 * Ntrain;
+  const Pfa = Math.pow(10, logPfa);
+  const alpha = Nref * (Math.pow(Pfa, -1 / Nref) - 1);
+  const cfarTh = new Float64Array(nRbins);
+  const detections = [];
+
+  for (let kr = 0; kr < nRbins; kr++) {
+    let sum = 0, cnt = 0;
+    for (let i = kr - Nguard - Ntrain; i <= kr + Nguard + Ntrain; i++) {
+      if (i >= 0 && i < nRbins && Math.abs(i - kr) > Nguard) {
+        sum += rangeProf[i]; cnt++;
+      }
+    }
+    const avg = cnt > 0 ? sum / cnt : 1e-9;
+    cfarTh[kr] = alpha * avg;
+    const isPeak = (kr === 0 || rangeProf[kr] >= rangeProf[kr - 1]) &&
+                   (kr === nRbins - 1 || rangeProf[kr] >= rangeProf[kr + 1]);
+    if (rangeProf[kr] > cfarTh[kr] && isPeak) {
+      detections.push({ kr, kd: bestDop[kr] });
+    }
+  }
+
+  $('kFmcwDr').textContent = dR.toFixed(2) + ' m';
+  $('kFmcwVmax').textContent = '±' + vMax.toFixed(1) + ' m/s';
+  $('kFmcwAlpha').textContent = alpha.toFixed(2);
+  $('kFmcwDet').textContent = detections.length + ' 个目标';
+
+  // Left canvas: 2D Range-Doppler Heatmap
+  const c1 = $('cvRdMap'), g1 = c1.getContext('2d');
+  g1.clearRect(0, 0, c1.width, c1.height);
+  g1.fillStyle = '#94a3b8'; g1.font = '11.5px ui-monospace,monospace';
+  g1.fillText('2D-FFT 距离-多普勒谱 (横:距离 0~32m, 纵:速度)', 14, 20);
+  const pL = 34, pT = 30, W1 = c1.width - 48, H1 = c1.height - 56;
+  const cw = W1 / nRbins, ch = H1 / Nd;
+
+  for (let kd = 0; kd < Nd; kd++) {
+    for (let kr = 0; kr < nRbins; kr++) {
+      const db = 10 * Math.log10(rdPow[kd][kr] / maxPow + 1e-7);
+      const t = Math.max(0, Math.min(1, (db + 42) / 42));
+      const r = Math.floor(255 * Math.min(1, Math.max(0, 1.5 * t - 0.35)));
+      const g = Math.floor(255 * Math.min(1, Math.max(0, 1.3 * t - 0.1)));
+      const b = Math.floor(255 * Math.min(1, Math.max(0, 0.25 + 0.9 * (1 - Math.abs(t - 0.35) * 1.8))));
+      g1.fillStyle = `rgb(${r},${g},${b})`;
+      g1.fillRect(pL + kr * cw, pT + (Nd - 1 - kd) * ch, Math.ceil(cw), Math.ceil(ch));
+    }
+  }
+  g1.strokeStyle = '#334155'; g1.strokeRect(pL, pT, W1, H1);
+  // Draw CFAR detection circles
+  g1.strokeStyle = '#34d399'; g1.lineWidth = 2;
+  detections.forEach(d => {
+    const x = pL + (d.kr + 0.5) * cw;
+    const y = pT + (Nd - 1 - d.kd + 0.5) * ch;
+    g1.beginPath(); g1.arc(x, y, 8, 0, 2 * Math.PI); g1.stroke();
+  });
+
+  // Right canvas: 1D Range Cut + CA-CFAR threshold
+  const c2 = $('cvCfar'), g2 = c2.getContext('2d');
+  g2.clearRect(0, 0, c2.width, c2.height);
+  g2.fillStyle = '#94a3b8'; g2.font = '11.5px ui-monospace,monospace';
+  g2.fillText('1D 距离剖面与 CA-CFAR 自适应门限 (dB)', 14, 20);
+  const W2 = c2.width - 50, H2 = c2.height - 56;
+  g2.strokeStyle = '#334155'; g2.strokeRect(36, 30, W2, H2);
+
+  const mapY = pow => {
+    const db = 10 * Math.log10(pow / maxPow + 1e-7);
+    const clamped = Math.max(-45, Math.min(5, db));
+    return 30 + (5 - clamped) / 50 * H2;
+  };
+
+  // Signal profile
+  g2.strokeStyle = '#38bdf8'; g2.lineWidth = 2; g2.beginPath();
+  for (let kr = 0; kr < nRbins; kr++) {
+    const x = 36 + (kr / (nRbins - 1)) * W2;
+    const y = mapY(rangeProf[kr]);
+    if (kr === 0) g2.moveTo(x, y); else g2.lineTo(x, y);
+  }
+  g2.stroke();
+
+  // CFAR threshold
+  g2.strokeStyle = '#fbbf24'; g2.lineWidth = 1.8; g2.setLineDash([5, 4]); g2.beginPath();
+  for (let kr = 0; kr < nRbins; kr++) {
+    const x = 36 + (kr / (nRbins - 1)) * W2;
+    const y = mapY(cfarTh[kr]);
+    if (kr === 0) g2.moveTo(x, y); else g2.lineTo(x, y);
+  }
+  g2.stroke(); g2.setLineDash([]);
+
+  // Detected peaks
+  g2.fillStyle = '#34d399';
+  detections.forEach(d => {
+    const x = 36 + (d.kr / (nRbins - 1)) * W2;
+    const y = mapY(rangeProf[d.kr]);
+    g2.beginPath(); g2.arc(x, y, 4.5, 0, 2 * Math.PI); g2.fill();
+  });
+}
+
+// Bind listeners
+['sOfdmN','sCp','sL','sCfo','sOfdmSnr'].forEach(id => $(id).addEventListener('input', () => drawOfdm(false)));
+['sUlaM','sUlaD','sUlaTh0','sUlaThi'].forEach(id => $(id).addEventListener('input', drawUla));
+['sBw','sR1','sV1','sR2','sV2','sNoise','sPfa'].forEach(id => $(id).addEventListener('input', () => drawFmcw(false)));
+
+drawOfdm(false);
+</script>
+</body>
+</html>

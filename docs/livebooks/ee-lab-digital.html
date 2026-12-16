@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>数字时序 STA、建立/保持时间与流水线吞吐率实验室 · K-System Livebook</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8; --acc:#34d399; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .grid { display:grid; grid-template-columns:320px 1fr; gap:16px; }
+  @media(max-width:820px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:12px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  canvas { width:100%; height:300px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn { padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; }
+  .btn.active, .btn:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>数字时序 STA、建立/保持时间与流水线吞吐率实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Brown & Vranesic Ch.5–7 + Floyd Ch.7 · 实时计算 Setup Slack、Hold Slack 与最大工作频率 f_max</div>
+    </div>
+    <span class="badge">数字逻辑与硬件 · Livebook #1</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="ctrl"><label>时钟周期 Tclk (ns) <b id="vClk">10.0</b></label><input id="sClk" type="range" min="2" max="25" step="0.5" value="10"></div>
+      <div class="ctrl"><label>组合逻辑延迟 Tcomb (ns) <b id="vComb">6.5</b></label><input id="sComb" type="range" min="1" max="20" step="0.5" value="6.5"></div>
+      <div class="ctrl"><label>时钟偏斜 Tskew (ns) <b id="vSkew">0.5</b></label><input id="sSkew" type="range" min="-2" max="3" step="0.1" value="0.5"></div>
+      <div class="ctrl"><label>流水线级数 K <b id="vPipe">4</b></label><input id="sPipe" type="range" min="1" max="8" step="1" value="4"></div>
+      <div class="note">静态时序核心不等式：<b>Tclk + Tskew ≥ Tcq + Tcomb + Tsu</b>；流水线理想吞吐率提升 K 倍。</div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">Setup Slack</div><div class="kpi-v" id="kSetup">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">Hold Slack</div><div class="kpi-v" id="kHold">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">最高频率 f_max</div><div class="kpi-v" id="kFmax">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">流水线吞吐率</div><div class="kpi-v" id="kPipe">—</div></div>
+      </div>
+      <canvas id="cv" width="680" height="300"></canvas>
+    </div>
+  </div>
+<script>
+["sClk","sComb","sSkew","sPipe"].forEach(i=>document.getElementById(i).addEventListener("input",draw));
+function draw(){
+  const Tclk=+sClk.value, Tcomb=+sComb.value, Tskew=+sSkew.value, K=+sPipe.value;
+  const Tcq=0.8, Tsu=0.6, Th=0.4, Tcd=0.5;
+  vClk.textContent=Tclk.toFixed(1); vComb.textContent=Tcomb.toFixed(1); vSkew.textContent=Tskew.toFixed(1); vPipe.textContent=K;
+  const setupSlack = (Tclk + Tskew) - (Tcq + Tcomb + Tsu);
+  const holdSlack = (Tcq + Tcd) - (Th + Tskew);
+  const Tmin = Math.max(0.5, Tcq + Tcomb/K + Tsu - Tskew);
+  kSetup.textContent = setupSlack.toFixed(2)+" ns";
+  kSetup.style.color = setupSlack >= 0 ? "#34d399" : "#f43f5e";
+  kHold.textContent = holdSlack.toFixed(2)+" ns";
+  kHold.style.color = holdSlack >= 0 ? "#34d399" : "#f43f5e";
+  kFmax.textContent = (1000/Tmin).toFixed(1)+" MHz";
+  kPipe.textContent = (K/(Tmin)).toFixed(2)+" Gops/s";
+  const cv=document.getElementById("cv"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  // Draw clock waveform and data launch->capture window
+  ctx.strokeStyle="#38bdf8"; ctx.lineWidth=2; ctx.beginPath();
+  for(let x=40;x<W-20;x++){
+    const phase=((x-40)/180)%1;
+    const y=phase<0.5?60:110;
+    if(x===40) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+  ctx.fillStyle=setupSlack>=0?"rgba(52,211,153,0.25)":"rgba(244,63,94,0.35)";
+  const barW=Math.min(W-100, (Tcq+Tcomb)*26);
+  ctx.fillRect(40, 160, barW, 44);
+  ctx.strokeStyle=setupSlack>=0?"#34d399":"#f43f5e"; ctx.strokeRect(40, 160, barW, 44);
+  ctx.fillStyle="#e2e8f0"; ctx.font="12px monospace";
+  ctx.fillText("CLK 时钟周期 = "+Tclk.toFixed(1)+" ns", 16, 36);
+  ctx.fillText("数据路径 Tcq+Tcomb = "+(Tcq+Tcomb).toFixed(1)+" ns (Setup Slack: "+setupSlack.toFixed(2)+" ns)", 46, 187);
+}
+draw();
+</script>
+
+</div>
+</body>
+</html>

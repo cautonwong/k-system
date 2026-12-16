@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RTOS 调度、5 级流水线/MESI 与 PDN 反谐振实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --panel: #0b1220;
+    --line: #334155;
+    --txt: #e2e8f0;
+    --muted: #94a3b8;
+    --acc: #14b8a6;
+    --acc2: #38bdf8;
+    --warn: #f59e0b;
+    --bad: #f43f5e;
+    --good: #34d399;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--txt);
+    padding: 18px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .hdr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .hdr h1 { margin: 0; font-size: 20px; color: #f8fafc; }
+  .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(20, 184, 166, 0.16);
+    color: var(--acc);
+    border: 1px solid var(--acc);
+    font-weight: 600;
+  }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: #cbd5e1;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .tab:hover { border-color: var(--acc); color: #f8fafc; }
+  .tab.active { background: var(--acc); color: #042f2e; border-color: var(--acc); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .section-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 0 0 10px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ctrl { margin-bottom: 11px; }
+  .ctrl label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    margin-bottom: 4px;
+  }
+  .ctrl label b { color: #f8fafc; font-family: ui-monospace, monospace; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--acc); cursor: pointer; }
+  .ctrl select {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: #f8fafc;
+    font-size: 12.5px;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid var(--line);
+    margin-bottom: 8px;
+    font-size: 12.5px;
+  }
+  .toggle-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--acc); cursor: pointer; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px 0; }
+  .btn {
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn:hover { border-color: var(--acc2); color: #fff; }
+  .btn.primary { background: rgba(20, 184, 166, 0.18); border-color: var(--acc); color: var(--acc); }
+  .btn.warn { background: rgba(245, 158, 11, 0.15); border-color: var(--warn); color: var(--warn); }
+  .btn.danger { background: rgba(244, 63, 94, 0.15); border-color: var(--bad); color: var(--bad); }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 9px 10px;
+  }
+  .kpi .k { font-size: 11px; color: var(--muted); }
+  .kpi .v { font-size: 15px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 3px; color: #f8fafc; }
+  .kpi .v.good { color: var(--good); }
+  .kpi .v.warn { color: var(--warn); }
+  .kpi .v.bad { color: var(--bad); }
+  .kpi .v.acc { color: var(--acc2); }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .note {
+    margin-top: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: rgba(56, 189, 248, 0.08);
+    border-left: 3px solid var(--acc2);
+    font-size: 12px;
+    line-height: 1.55;
+    color: #cbd5e1;
+  }
+  .note b { color: #f8fafc; }
+  .mesi-log {
+    margin-top: 10px;
+    max-height: 112px;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: ui-monospace, monospace;
+    font-size: 11.5px;
+    color: #cbd5e1;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>RTOS 抢占调度、5 级流水线/MESI 与 PDN 反谐振实验室</h1>
+      <div class="sub">K-System 学科 2（数字逻辑与高速硬件 · 节点 215–219 交互实验平台 · 零外部依赖 Canvas 引擎）</div>
+    </div>
+    <span class="badge">KP 215–219 · Wave 5 Capstone</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="rtos">1. RTOS 抢占调度与优先级继承</button>
+    <button class="tab" data-tab="pipe">2. 5 级流水线冒险/前递与 MESI 一致性</button>
+    <button class="tab" data-tab="pdn">3. PDN 目标阻抗 Z(f) 与反谐振/SSN</button>
+  </div>
+
+  <!-- TAB 1: RTOS SCHEDULER -->
+  <section id="panel-rtos" class="panel active">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">
+          <span>调度器与互斥锁配置</span>
+          <span style="font-size:11px;color:var(--acc)">Tick = 1 ms</span>
+        </div>
+        <div class="toggle-row">
+          <span>开启优先级继承协议 (PIP)</span>
+          <input type="checkbox" id="rtos-pip" />
+        </div>
+        <div class="toggle-row">
+          <span>注入 DMA/NVIC 高优中断突发</span>
+          <input type="checkbox" id="rtos-isr" checked />
+        </div>
+        <div class="ctrl">
+          <label>Task L（低优）持锁临界区时长 <b id="val-lhold">6 ms</b></label>
+          <input type="range" id="rtos-lhold" min="3" max="10" step="1" value="6" />
+        </div>
+        <div class="ctrl">
+          <label>Task H（高优）到达时刻 <b id="val-harr">3 ms</b></label>
+          <input type="range" id="rtos-harr" min="2" max="7" step="1" value="3" />
+        </div>
+        <div class="ctrl">
+          <label>Task M（中优）到达时刻 <b id="val-marr">5 ms</b></label>
+          <input type="range" id="rtos-marr" min="3" max="10" step="1" value="5" />
+        </div>
+        <div class="ctrl">
+          <label>Task M（中优）CPU 突发时长 <b id="val-mrun">7 ms</b></label>
+          <input type="range" id="rtos-mrun" min="2" max="12" step="1" value="7" />
+        </div>
+        <div class="ctrl">
+          <label>Task H 截止期 Deadline <b id="val-hdead">12 ms</b></label>
+          <input type="range" id="rtos-hdead" min="8" max="20" step="1" value="12" />
+        </div>
+        <div class="btn-row">
+          <button class="btn danger" id="preset-inversion">经典火星探路者反转</button>
+          <button class="btn primary" id="preset-pip">开启 PIP 修复</button>
+          <button class="btn warn" id="preset-heavy">重负载中断风暴</button>
+        </div>
+        <div class="note">
+          <b>原理要点：</b>当低优 <b>Task L</b> 持有互斥锁时，高优 <b>Task H</b> 请求该锁被阻塞；若无 PIP，中优 <b>Task M</b> 会抢占 Task L 引发<b>无界优先级反转</b>。开启 PIP 后，Task L 临时继承 Task H 优先级，阻止 Task M 插队并尽快释锁。
+        </div>
+      </div>
+      <div class="card">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="k">Task H 响应时间</div><div class="v" id="kpi-hresp">--</div></div>
+          <div class="kpi"><div class="k">优先级反转阻塞</div><div class="v" id="kpi-inv">--</div></div>
+          <div class="kpi"><div class="k">Deadline 判定</div><div class="v" id="kpi-dead">--</div></div>
+          <div class="kpi"><div class="k">锁释放时刻</div><div class="v acc" id="kpi-unlock">--</div></div>
+        </div>
+        <canvas id="cv-rtos" width="780" height="410"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: 5-STAGE PIPELINE & MESI -->
+  <section id="panel-pipe" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">
+          <span>流水线微架构与分支预测</span>
+          <span style="font-size:11px;color:var(--acc2)">RV32I 5-Stage</span>
+        </div>
+        <div class="ctrl">
+          <label>指令序列预设</label>
+          <select id="pipe-preset">
+            <option value="alu_raw">1. ALU-ALU RAW 数据冒险 (ADD → SUB → AND)</option>
+            <option value="load_use">2. Load-Use 必停顿冒险 (LW → ADD → OR)</option>
+            <option value="branch">3. 条件分支控制冒险 (BEQ 预测错误冲刷)</option>
+          </select>
+        </div>
+        <div class="toggle-row">
+          <span>启用旁路前递单元 (EX/MEM → EX)</span>
+          <input type="checkbox" id="pipe-fwd" checked />
+        </div>
+        <div class="toggle-row">
+          <span>启用 2-bit 动态分支预测 (命中)</span>
+          <input type="checkbox" id="pipe-bp" />
+        </div>
+        <div class="ctrl">
+          <label>高亮观察时钟周期 <b id="val-cyc">Cycle 4</b></label>
+          <input type="range" id="pipe-cyc" min="1" max="12" step="1" value="4" />
+        </div>
+        <div class="section-title" style="margin-top:14px">
+          <span>双核 MESI Cache 一致性监听</span>
+          <span style="font-size:11px;color:var(--purple)">Line 0x1000</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="mesi-c0-r">Core 0 读</button>
+          <button class="btn warn" id="mesi-c0-w">Core 0 写</button>
+          <button class="btn primary" id="mesi-c1-r">Core 1 读</button>
+          <button class="btn warn" id="mesi-c1-w">Core 1 写</button>
+          <button class="btn" id="mesi-reset">复位 I/I</button>
+        </div>
+        <div class="mesi-log" id="mesi-log"></div>
+      </div>
+      <div class="card">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="k">总执行周期</div><div class="v acc" id="kpi-cycles">--</div></div>
+          <div class="kpi"><div class="k">停顿/冲刷气泡</div><div class="v" id="kpi-stalls">--</div></div>
+          <div class="kpi"><div class="k">有效 CPI</div><div class="v" id="kpi-cpi">--</div></div>
+          <div class="kpi"><div class="k">MESI 状态 (C0 / C1)</div><div class="v acc" id="kpi-mesi">I / I</div></div>
+        </div>
+        <canvas id="cv-pipe" width="780" height="430"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: PDN & SSN -->
+  <section id="panel-pdn" class="panel">
+    <div class="grid">
+      <div class="card">
+        <div class="section-title">
+          <span>PDN 目标阻抗与去耦电容网络</span>
+          <span style="font-size:11px;color:var(--warn)">10 kHz – 1 GHz</span>
+        </div>
+        <div class="ctrl">
+          <label>电源电压 V<sub>DD</sub> <b id="val-vdd">1.0 V</b></label>
+          <input type="range" id="pdn-vdd" min="0.8" max="3.3" step="0.1" value="1.0" />
+        </div>
+        <div class="ctrl">
+          <label>最大瞬态电流阶跃 ΔI <b id="val-di">10 A</b></label>
+          <input type="range" id="pdn-di" min="2" max="30" step="1" value="10" />
+        </div>
+        <div class="ctrl">
+          <label>允许纹波容限 <b id="val-rip">5 %</b></label>
+          <input type="range" id="pdn-rip" min="2" max="10" step="1" value="5" />
+        </div>
+        <div class="ctrl">
+          <label>中频 MLCC 数量 (10 μF, ESL 1.0 nH) <b id="val-n1">4 颗</b></label>
+          <input type="range" id="pdn-n1" min="1" max="16" step="1" value="4" />
+        </div>
+        <div class="ctrl">
+          <label>高频 MLCC 数量 (0.1 μF, ESL 0.45 nH) <b id="val-n2">8 颗</b></label>
+          <input type="range" id="pdn-n2" min="1" max="24" step="1" value="8" />
+        </div>
+        <div class="ctrl">
+          <label>高频 MLCC 单颗 ESR (阻尼控制) <b id="val-esr2">15 mΩ</b></label>
+          <input type="range" id="pdn-esr2" min="3" max="80" step="1" value="15" />
+        </div>
+        <div class="ctrl">
+          <label>同步开关 I/O 数 N<sub>IO</sub> (SSN 地弹) <b id="val-nio">16 bit</b></label>
+          <input type="range" id="pdn-nio" min="4" max="64" step="4" value="16" />
+        </div>
+        <div class="btn-row">
+          <button class="btn danger" id="pdn-preset-peak">强反谐振尖峰 (低 ESR)</button>
+          <button class="btn primary" id="pdn-preset-flat">平坦目标阻抗优化</button>
+        </div>
+        <div class="note">
+          <b>反谐振机理：</b>大容值电容在 <b>f<sub>SRF1</sub></b> 以上呈感性，小容值电容在 <b>f<sub>SRF2</sub></b> 以下呈容性，并联构成高 Q LC 反谐振尖峰。提高阻尼 ESR 或多颗同容值低 ESL 电容并联可平坦化 PDN 阻抗。
+        </div>
+      </div>
+      <div class="card">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="k">目标阻抗 Z<sub>target</sub></div><div class="v acc" id="kpi-ztgt">--</div></div>
+          <div class="kpi"><div class="k">最差反谐振峰值 |Z|<sub>max</sub></div><div class="v" id="kpi-zmax">--</div></div>
+          <div class="kpi"><div class="k">反谐振峰频率 f<sub>anti</sub></div><div class="v warn" id="kpi-fanti">--</div></div>
+          <div class="kpi"><div class="k">SSN 地弹 ΔV<sub>SSN</sub></div><div class="v" id="kpi-ssn">--</div></div>
+        </div>
+        <canvas id="cv-pdn" width="780" height="420"></canvas>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'rtos') drawRTOS();
+    if (btn.dataset.tab === 'pipe') drawPipe();
+    if (btn.dataset.tab === 'pdn') drawPDN();
+  });
+});
+
+function simulateRTOS() {
+  const pip = document.getElementById('rtos-pip').checked;
+  const isrOn = document.getElementById('rtos-isr').checked;
+  const lHold = parseInt(document.getElementById('rtos-lhold').value, 10);
+  const hArr = parseInt(document.getElementById('rtos-harr').value, 10);
+  const mArr = parseInt(document.getElementById('rtos-marr').value, 10);
+  const mRun = parseInt(document.getElementById('rtos-mrun').value, 10);
+  const hDead = parseInt(document.getElementById('rtos-hdead').value, 10);
+
+  document.getElementById('val-lhold').textContent = lHold + ' ms';
+  document.getElementById('val-harr').textContent = hArr + ' ms';
+  document.getElementById('val-marr').textContent = mArr + ' ms';
+  document.getElementById('val-mrun').textContent = mRun + ' ms';
+  document.getElementById('val-hdead').textContent = hDead + ' ms';
+
+  const TMAX = 30;
+  let lPre = 1, lCrit = lHold, lPost = 2;
+  let hPre = 1, hCrit = 2, hPost = 1;
+  let mRem = mRun;
+  let mutexOwner = null, timeline = [], hBlockedByM = 0, hDoneAt = null, unlockAt = null;
+
+  for (let t = 0; t < TMAX; t++) {
+    if (isrOn && (t === hArr + 1 || t === hArr + 5)) {
+      timeline.push({ t, run: 'ISR', hWait: (t >= hArr && hDoneAt === null), inv: false, pipActive: false });
+      continue;
+    }
+    const lReady = (lPre + lCrit + lPost) > 0;
+    const mReady = (t >= mArr) && (mRem > 0);
+    const hReady = (t >= hArr) && ((hPre + hCrit + hPost) > 0);
+    let hBlocked = false;
+    if (hReady && hPre === 0 && hCrit > 0 && mutexOwner !== 'H') {
+      if (mutexOwner === null) mutexOwner = 'H';
+      else hBlocked = true;
+    }
+    const pipActive = pip && hBlocked && mutexOwner === 'L';
+    const prioL = pipActive ? 3 : 1, prioM = 2, prioH = 3;
+    let chosen = 'IDLE', bestP = 0;
+    if (hReady && !hBlocked && prioH > bestP) { chosen = 'H'; bestP = prioH; }
+    if (lReady && prioL > bestP) { chosen = 'L'; bestP = prioL; }
+    if (mReady && prioM > bestP) { chosen = 'M'; bestP = prioM; }
+    let inv = false;
+    if (chosen === 'M' && hBlocked) { inv = true; hBlockedByM++; }
+    if (chosen === 'L') {
+      if (lPre > 0) { lPre--; if (lPre === 0 && mutexOwner === null) mutexOwner = 'L'; }
+      else if (lCrit > 0) {
+        if (mutexOwner === null) mutexOwner = 'L';
+        lCrit--;
+        if (lCrit === 0) { mutexOwner = null; unlockAt = t + 1; }
+      } else if (lPost > 0) lPost--;
+    } else if (chosen === 'M') {
+      mRem--;
+    } else if (chosen === 'H') {
+      if (hPre > 0) hPre--;
+      else if (hCrit > 0) { if (mutexOwner === null) mutexOwner = 'H'; hCrit--; if (hCrit === 0) mutexOwner = null; }
+      else if (hPost > 0) hPost--;
+      if (hPre + hCrit + hPost === 0 && hDoneAt === null) hDoneAt = t + 1;
+    }
+    timeline.push({ t, run: chosen, hWait: hBlocked, inv, pipActive });
+  }
+  return { timeline, hArr, mArr, hDead, hDoneAt, hBlockedByM, unlockAt };
+}
+
+function drawRTOS() {
+  const res = simulateRTOS();
+  const cv = document.getElementById('cv-rtos'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const resp = res.hDoneAt !== null ? (res.hDoneAt - res.hArr) : 99;
+  const deadlineAbs = res.hArr + res.hDead;
+  const miss = res.hDoneAt === null || res.hDoneAt > deadlineAbs;
+
+  const kResp = document.getElementById('kpi-hresp');
+  kResp.textContent = res.hDoneAt !== null ? resp + ' ms' : '> 30 ms';
+  kResp.className = 'v ' + (miss ? 'bad' : 'good');
+  const kInv = document.getElementById('kpi-inv');
+  kInv.textContent = res.hBlockedByM + ' ms';
+  kInv.className = 'v ' + (res.hBlockedByM > 0 ? 'bad' : 'good');
+  const kDead = document.getElementById('kpi-dead');
+  kDead.textContent = miss ? 'MISS (超时违例)' : 'PASS (满足实时)';
+  kDead.className = 'v ' + (miss ? 'bad' : 'good');
+  document.getElementById('kpi-unlock').textContent = res.unlockAt !== null ? ('t = ' + res.unlockAt + ' ms') : '--';
+
+  const padL = 112, padR = 24, padT = 38, plotW = W - padL - padR, TMAX = 30, cellW = plotW / TMAX, rowH = 68;
+  const rows = [
+    { key: 'ISR', label: 'DMA / NVIC ISR', color: '#a78bfa' },
+    { key: 'H', label: 'Task H (高优)', color: '#f43f5e' },
+    { key: 'M', label: 'Task M (中优)', color: '#f59e0b' },
+    { key: 'L', label: 'Task L (低优)', color: '#38bdf8' }
+  ];
+
+  ctx.font = '11px ui-monospace, monospace';
+  for (let t = 0; t <= TMAX; t++) {
+    const x = padL + t * cellW;
+    ctx.strokeStyle = (t % 5 === 0) ? '#334155' : '#1e293b';
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + rows.length * rowH); ctx.stroke();
+    if (t % 2 === 0) { ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center'; ctx.fillText(t + 'ms', x, padT + rows.length * rowH + 18); }
+  }
+  rows.forEach((r, idx) => {
+    const y = padT + idx * rowH;
+    ctx.fillStyle = idx % 2 === 0 ? 'rgba(30,41,59,0.35)' : 'rgba(15,23,42,0.35)';
+    ctx.fillRect(padL, y, plotW, rowH);
+    ctx.strokeStyle = '#334155'; ctx.strokeRect(padL, y, plotW, rowH);
+    ctx.fillStyle = r.color; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(r.label, padL - 10, y + rowH / 2 + 4);
+  });
+  res.timeline.forEach(step => {
+    const x = padL + step.t * cellW;
+    if (step.inv) { ctx.fillStyle = 'rgba(244, 63, 94, 0.16)'; ctx.fillRect(x, padT, cellW, rows.length * rowH); }
+    const rIdx = rows.findIndex(r => r.key === step.run);
+    if (rIdx >= 0) {
+      const y = padT + rIdx * rowH + 14;
+      ctx.fillStyle = rows[rIdx].color; ctx.fillRect(x + 1, y, cellW - 2, 32);
+      if (step.pipActive && step.run === 'L') {
+        ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.5; ctx.strokeRect(x + 1, y, cellW - 2, 32);
+        ctx.fillStyle = '#042f2e'; ctx.font = 'bold 10px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillText('PIP', x + cellW / 2, y + 20);
+      }
+    }
+    if (step.hWait) {
+      ctx.fillStyle = step.inv ? '#f43f5e' : '#f59e0b';
+      ctx.fillRect(x + 1, padT + rowH + 49, cellW - 2, 10);
+    }
+  });
+  const xHarr = padL + res.hArr * cellW;
+  ctx.strokeStyle = '#34d399'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(xHarr, padT - 10); ctx.lineTo(xHarr, padT + rows.length * rowH); ctx.stroke();
+  ctx.setLineDash([]); ctx.fillStyle = '#34d399'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('H到达', xHarr, padT - 15);
+  if (deadlineAbs <= TMAX) {
+    const xDead = padL + deadlineAbs * cellW;
+    ctx.strokeStyle = '#f43f5e'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(xDead, padT - 10); ctx.lineTo(xDead, padT + rows.length * rowH); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = '#f43f5e'; ctx.fillText('H截止期', xDead, padT - 15);
+  }
+  ctx.font = '11.5px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#cbd5e1';
+  ctx.fillText('红底竖条 = 优先级反转区 (Task M 抢占持锁 Task L)   |   绿框 PIP = Task L 临时继承高优   |   Task H 下方细条 = 阻塞等锁', padL, H - 14);
+}
+
+['rtos-pip', 'rtos-isr', 'rtos-lhold', 'rtos-harr', 'rtos-marr', 'rtos-mrun', 'rtos-hdead'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawRTOS);
+});
+document.getElementById('preset-inversion').addEventListener('click', () => {
+  document.getElementById('rtos-pip').checked = false; document.getElementById('rtos-isr').checked = false;
+  document.getElementById('rtos-lhold').value = 6; document.getElementById('rtos-harr').value = 3;
+  document.getElementById('rtos-marr').value = 5; document.getElementById('rtos-mrun').value = 8;
+  document.getElementById('rtos-hdead').value = 12; drawRTOS();
+});
+document.getElementById('preset-pip').addEventListener('click', () => {
+  document.getElementById('rtos-pip').checked = true; document.getElementById('rtos-isr').checked = false;
+  document.getElementById('rtos-lhold').value = 6; document.getElementById('rtos-harr').value = 3;
+  document.getElementById('rtos-marr').value = 5; document.getElementById('rtos-mrun').value = 8;
+  document.getElementById('rtos-hdead').value = 12; drawRTOS();
+});
+document.getElementById('preset-heavy').addEventListener('click', () => {
+  document.getElementById('rtos-pip').checked = true; document.getElementById('rtos-isr').checked = true;
+  document.getElementById('rtos-lhold').value = 7; document.getElementById('rtos-harr').value = 3;
+  document.getElementById('rtos-marr').value = 5; document.getElementById('rtos-mrun').value = 7;
+  document.getElementById('rtos-hdead').value = 14; drawRTOS();
+});
+
+let mesiState = { c0: 'I', c1: 'I', busEvent: '系统初始化：双核 Cache 行均无效 (Invalid)', logs: ['[Init] C0=I, C1=I'] };
+function mesiAction(core, op) {
+  const me = core === 0 ? 'c0' : 'c1', other = core === 0 ? 'c1' : 'c0';
+  const sMe = mesiState[me], sOt = mesiState[other];
+  let bus = '';
+  if (op === 'R') {
+    if (sMe === 'I') {
+      if (sOt === 'M') { mesiState[me] = 'S'; mesiState[other] = 'S'; bus = `C${core} 读缺失 → BusRd → C${1-core} 写回 Flush (M→S)，C${core} 置 S`; }
+      else if (sOt === 'E' || sOt === 'S') { mesiState[me] = 'S'; mesiState[other] = 'S'; bus = `C${core} 读缺失 → BusRd (Shared) → 双核均为 S`; }
+      else { mesiState[me] = 'E'; bus = `C${core} 读缺失 → BusRd (独占载入) → C${core} 置 E`; }
+    } else bus = `C${core} 读命中 (${sMe}) → 无需总线事务`;
+  } else {
+    if (sMe === 'M') bus = `C${core} 写命中 (M) → 本地静默修改`;
+    else if (sMe === 'E') { mesiState[me] = 'M'; bus = `C${core} 写命中 (E→M) → 静默升级`; }
+    else if (sMe === 'S') { mesiState[me] = 'M'; mesiState[other] = 'I'; bus = `C${core} 写命中 (S→M) → BusUpgr 使 C${1-core} 失效 (I)`; }
+    else {
+      const hadM = (sOt === 'M');
+      mesiState[me] = 'M'; mesiState[other] = 'I';
+      bus = hadM ? `C${core} 写缺失 → BusRdX → C${1-core} 写回并失效 (M→I)，C${core} 置 M` : `C${core} 写缺失 → BusRdX → 使 C${1-core} 失效 (I)，C${core} 置 M`;
+    }
+  }
+  mesiState.busEvent = bus;
+  mesiState.logs.unshift(`[C${core} ${op}] ${bus} ⇒ (${mesiState.c0}/${mesiState.c1})`);
+  if (mesiState.logs.length > 8) mesiState.logs.pop();
+  renderMesiLog(); drawPipe();
+}
+function renderMesiLog() {
+  document.getElementById('mesi-log').innerHTML = mesiState.logs.map(l => `<div>${l}</div>`).join('');
+  document.getElementById('kpi-mesi').textContent = `${mesiState.c0} / ${mesiState.c1}`;
+}
+
+function buildPipelineSchedule() {
+  const preset = document.getElementById('pipe-preset').value;
+  const fwd = document.getElementById('pipe-fwd').checked;
+  const bp = document.getElementById('pipe-bp').checked;
+  let instrs = [], arrows = [], stalls = 0;
+  if (preset === 'alu_raw') {
+    if (fwd) {
+      instrs = [
+        { name: 'ADD x1, x2, x3', stages: ['IF','ID','EX','MEM','WB'] },
+        { name: 'SUB x4, x1, x5', stages: ['','IF','ID','EX','MEM','WB'] },
+        { name: 'AND x6, x1, x7', stages: ['','','IF','ID','EX','MEM','WB'] },
+        { name: 'OR  x8, x4, x9', stages: ['','','','IF','ID','EX','MEM','WB'] }
+      ];
+      arrows = [
+        { fromRow: 0, fromCol: 2, toRow: 1, toCol: 3, label: 'EX→EX', color: '#34d399' },
+        { fromRow: 0, fromCol: 3, toRow: 2, toCol: 4, label: 'MEM→EX', color: '#38bdf8' }
+      ];
+      stalls = 0;
+    } else {
+      instrs = [
+        { name: 'ADD x1, x2, x3', stages: ['IF','ID','EX','MEM','WB'] },
+        { name: 'SUB x4, x1, x5', stages: ['','IF','ST','ST','ID','EX','MEM','WB'] },
+        { name: 'AND x6, x1, x7', stages: ['','','','','IF','ID','EX','MEM','WB'] },
+        { name: 'OR  x8, x4, x9', stages: ['','','','','','IF','ST','ST','ID','EX','MEM','WB'] }
+      ];
+      stalls = 4;
+    }
+  } else if (preset === 'load_use') {
+    if (fwd) {
+      instrs = [
+        { name: 'LW  x1, 0(x2)', stages: ['IF','ID','EX','MEM','WB'] },
+        { name: 'ADD x4, x1, x5', stages: ['','IF','ID','ST','EX','MEM','WB'] },
+        { name: 'OR  x6, x4, x7', stages: ['','','IF','ST','ID','EX','MEM','WB'] },
+        { name: 'XOR x8, x6, x9', stages: ['','','','','IF','ID','EX','MEM','WB'] }
+      ];
+      arrows = [
+        { fromRow: 0, fromCol: 3, toRow: 1, toCol: 4, label: 'MEM→EX (1气泡)', color: '#f59e0b' },
+        { fromRow: 1, fromCol: 4, toRow: 2, toCol: 5, label: 'EX→EX', color: '#34d399' }
+      ];
+      stalls = 1;
+    } else {
+      instrs = [
+        { name: 'LW  x1, 0(x2)', stages: ['IF','ID','EX','MEM','WB'] },
+        { name: 'ADD x4, x1, x5', stages: ['','IF','ST','ST','ID','EX','MEM','WB'] },
+        { name: 'OR  x6, x4, x7', stages: ['','','','','IF','ST','ST','ID','EX','MEM','WB'] },
+        { name: 'XOR x8, x6, x9', stages: ['','','','','','','','IF','ID','EX','MEM','WB'] }
+      ];
+      stalls = 4;
+    }
+  } else {
+    if (bp) {
+      instrs = [
+        { name: 'BEQ x1, x2, TGT', stages: ['IF','ID','EX','MEM','WB'] },
+        { name: 'TGT: ADD x3,x4,x5', stages: ['','IF','ID','EX','MEM','WB'] },
+        { name: 'SUB x6, x3, x7', stages: ['','','IF','ID','EX','MEM','WB'] },
+        { name: 'SW  x6, 0(x8)', stages: ['','','','IF','ID','EX','MEM','WB'] }
+      ];
+      arrows = fwd ? [{ fromRow: 1, fromCol: 3, toRow: 2, toCol: 4, label: 'EX→EX', color: '#34d399' }] : [];
+      stalls = 0;
+    } else {
+      instrs = [
+        { name: 'BEQ x1, x2, TGT', stages: ['IF','ID','EX','MEM','WB'] },
+        { name: '(误取) OR x9,x1,x2', stages: ['','IF','ID','FL'] },
+        { name: '(误取) AND x10,x1', stages: ['','','IF','FL'] },
+        { name: 'TGT: ADD x3,x4,x5', stages: ['','','','IF','ID','EX','MEM','WB'] }
+      ];
+      stalls = 2;
+    }
+  }
+  const maxCyc = Math.max(...instrs.map(i => i.stages.length));
+  return { instrs, arrows, stalls, maxCyc };
+}
+
+function drawPipe() {
+  const cyc = parseInt(document.getElementById('pipe-cyc').value, 10);
+  document.getElementById('val-cyc').textContent = 'Cycle ' + cyc;
+  const sch = buildPipelineSchedule();
+  document.getElementById('kpi-cycles').textContent = sch.maxCyc + ' cycles';
+  const kSt = document.getElementById('kpi-stalls');
+  kSt.textContent = sch.stalls + ' bubbles';
+  kSt.className = 'v ' + (sch.stalls === 0 ? 'good' : (sch.stalls <= 2 ? 'warn' : 'bad'));
+  const validInstrs = sch.instrs.filter(i => !i.name.startsWith('(误取)')).length;
+  const cpi = ((sch.maxCyc - 4) / validInstrs).toFixed(2);
+  const kCpi = document.getElementById('kpi-cpi');
+  kCpi.textContent = cpi;
+  kCpi.className = 'v ' + (parseFloat(cpi) <= 1.25 ? 'good' : 'warn');
+
+  const cv = document.getElementById('cv-pipe'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 148, padT = 36, cols = 12, cellW = (W - padL - 18) / cols, rowH = 44;
+
+  for (let c = 0; c < cols; c++) {
+    const x = padL + c * cellW;
+    if (c + 1 === cyc) { ctx.fillStyle = 'rgba(20, 184, 166, 0.14)'; ctx.fillRect(x, padT - 20, cellW, sch.instrs.length * rowH + 24); }
+    ctx.fillStyle = (c + 1 === cyc) ? '#14b8a6' : '#94a3b8';
+    ctx.font = 'bold 11px ui-monospace, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('C' + (c + 1), x + cellW / 2, padT - 7);
+  }
+  const stageColors = { 'IF': '#38bdf8', 'ID': '#818cf8', 'EX': '#14b8a6', 'MEM': '#f59e0b', 'WB': '#34d399', 'ST': '#64748b', 'FL': '#f43f5e' };
+  sch.instrs.forEach((ins, r) => {
+    const y = padT + r * rowH;
+    ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 11.5px ui-monospace, monospace'; ctx.textAlign = 'right';
+    ctx.fillText(ins.name, padL - 10, y + 25);
+    ins.stages.forEach((st, c) => {
+      if (!st) return;
+      const x = padL + c * cellW + 3, boxW = cellW - 6;
+      ctx.fillStyle = stageColors[st] || '#475569';
+      ctx.fillRect(x, y + 6, boxW, 30);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 11px ui-monospace, monospace'; ctx.textAlign = 'center';
+      ctx.fillText(st === 'ST' ? 'NOP' : (st === 'FL' ? 'FLUSH' : st), x + boxW / 2, y + 25);
+    });
+  });
+  sch.arrows.forEach(a => {
+    const x1 = padL + a.fromCol * cellW + cellW * 0.72, y1 = padT + a.fromRow * rowH + 36;
+    const x2 = padL + a.toCol * cellW + cellW * 0.28, y2 = padT + a.toRow * rowH + 8;
+    ctx.strokeStyle = a.color; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.bezierCurveTo(x1, (y1 + y2) / 2, x2, (y1 + y2) / 2, x2, y2); ctx.stroke();
+    ctx.fillStyle = a.color; ctx.beginPath(); ctx.arc(x2, y2, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.font = 'bold 10px ui-monospace, monospace'; ctx.textAlign = 'left'; ctx.fillText(a.label, x1 + 4, (y1 + y2) / 2 + 4);
+  });
+
+  const mesiY = padT + sch.instrs.length * rowH + 28;
+  ctx.strokeStyle = '#334155'; ctx.beginPath(); ctx.moveTo(16, mesiY - 12); ctx.lineTo(W - 16, mesiY - 12); ctx.stroke();
+  ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('双核监听总线 MESI Cache 一致性实时状态（地址 0x1000）', 20, mesiY + 8);
+  const mesiCol = { 'M': '#f43f5e', 'E': '#34d399', 'S': '#38bdf8', 'I': '#64748b' };
+  const mesiDesc = { 'M': 'Modified (脏·独占)', 'E': 'Exclusive (净·独占)', 'S': 'Shared (净·共享)', 'I': 'Invalid (失效)' };
+  function drawCoreBox(x, title, state) {
+    ctx.fillStyle = '#1e293b'; ctx.strokeStyle = mesiCol[state]; ctx.lineWidth = 2.5;
+    ctx.fillRect(x, mesiY + 24, 240, 86); ctx.strokeRect(x, mesiY + 24, 240, 86);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 12.5px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(title, x + 12, mesiY + 46);
+    ctx.fillStyle = mesiCol[state]; ctx.font = 'bold 24px ui-monospace, monospace'; ctx.fillText(state, x + 12, mesiY + 84);
+    ctx.font = '12px sans-serif'; ctx.fillText(mesiDesc[state], x + 48, mesiY + 81);
+  }
+  drawCoreBox(36, 'Core 0 · L1D Cache', mesiState.c0);
+  drawCoreBox(W - 276, 'Core 1 · L1D Cache', mesiState.c1);
+  ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(276, mesiY + 67); ctx.lineTo(W - 276, mesiY + 67); ctx.stroke();
+  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 11.5px ui-monospace, monospace'; ctx.textAlign = 'center';
+  ctx.fillText('Snoop Bus (BusRd / BusRdX / BusUpgr)', W / 2, mesiY + 56);
+  ctx.fillStyle = '#e2e8f0'; ctx.font = '12px sans-serif'; ctx.fillText('最近总线事件：' + mesiState.busEvent, W / 2, mesiY + 138);
+}
+
+['pipe-preset', 'pipe-fwd', 'pipe-bp', 'pipe-cyc'].forEach(id => document.getElementById(id).addEventListener('input', drawPipe));
+document.getElementById('mesi-c0-r').addEventListener('click', () => mesiAction(0, 'R'));
+document.getElementById('mesi-c0-w').addEventListener('click', () => mesiAction(0, 'W'));
+document.getElementById('mesi-c1-r').addEventListener('click', () => mesiAction(1, 'R'));
+document.getElementById('mesi-c1-w').addEventListener('click', () => mesiAction(1, 'W'));
+document.getElementById('mesi-reset').addEventListener('click', () => {
+  mesiState = { c0: 'I', c1: 'I', busEvent: '已复位：双核均无效 (I/I)', logs: ['[Reset] C0=I, C1=I'] };
+  renderMesiLog(); drawPipe();
+});
+
+function cpxAdd(a, b) { return [a[0] + b[0], a[1] + b[1]]; }
+function cpxInv(a) { const d = a[0] * a[0] + a[1] * a[1]; return [a[0] / d, -a[1] / d]; }
+function cpxMag(a) { return Math.hypot(a[0], a[1]); }
+function capZ(f, C, ESR, ESL, N) { const w = 2 * Math.PI * f; return [ESR / N, (w * ESL - 1 / (w * C)) / N]; }
+
+function drawPDN() {
+  const vdd = parseFloat(document.getElementById('pdn-vdd').value);
+  const dI = parseFloat(document.getElementById('pdn-di').value);
+  const rip = parseFloat(document.getElementById('pdn-rip').value);
+  const n1 = parseInt(document.getElementById('pdn-n1').value, 10);
+  const n2 = parseInt(document.getElementById('pdn-n2').value, 10);
+  const esr2m = parseFloat(document.getElementById('pdn-esr2').value);
+  const nIO = parseInt(document.getElementById('pdn-nio').value, 10);
+
+  document.getElementById('val-vdd').textContent = vdd.toFixed(1) + ' V';
+  document.getElementById('val-di').textContent = dI + ' A';
+  document.getElementById('val-rip').textContent = rip + ' %';
+  document.getElementById('val-n1').textContent = n1 + ' 颗';
+  document.getElementById('val-n2').textContent = n2 + ' 颗';
+  document.getElementById('val-esr2').textContent = esr2m + ' mΩ';
+  document.getElementById('val-nio').textContent = nIO + ' bit';
+
+  const zTarget = (vdd * (rip / 100)) / dI;
+  const fMin = 1e4, fMax = 1e9, pts = 320;
+  let freqs = [], zTotArr = [], z1Arr = [], z2Arr = [], zVrmArr = [], maxZ = 0, fAnti = 1e6;
+
+  for (let i = 0; i < pts; i++) {
+    const f = fMin * Math.pow(fMax / fMin, i / (pts - 1));
+    const w = 2 * Math.PI * f;
+    const zVrm = [0.002, w * 40e-9];
+    const zBulk = capZ(f, 220e-6, 0.030, 3.0e-9, 2);
+    const zMid = capZ(f, 10e-6, 0.008, 1.0e-9, n1);
+    const zHi = capZ(f, 0.1e-6, esr2m * 1e-3, 0.45e-9, n2);
+    const zPln = capZ(f, 3e-9, 0.005, 0.05e-9, 1);
+    let ySum = [0, 0];
+    [zVrm, zBulk, zMid, zHi, zPln].forEach(z => { ySum = cpxAdd(ySum, cpxInv(z)); });
+    const mag = cpxMag(cpxInv(ySum));
+    freqs.push(f); zTotArr.push(mag); z1Arr.push(cpxMag(zMid)); z2Arr.push(cpxMag(zHi)); zVrmArr.push(cpxMag(zVrm));
+    if (f >= 5e5 && f <= 2.5e8 && mag > maxZ) { maxZ = mag; fAnti = f; }
+  }
+  const ssnV = 0.8e-9 * nIO * (20e-3 / 1e-9);
+
+  document.getElementById('kpi-ztgt').textContent = (zTarget * 1000).toFixed(1) + ' mΩ';
+  const kZmax = document.getElementById('kpi-zmax');
+  kZmax.textContent = (maxZ * 1000).toFixed(1) + ' mΩ';
+  kZmax.className = 'v ' + (maxZ <= zTarget ? 'good' : 'bad');
+  document.getElementById('kpi-fanti').textContent = (fAnti >= 1e6) ? (fAnti / 1e6).toFixed(1) + ' MHz' : (fAnti / 1e3).toFixed(0) + ' kHz';
+  const kSsn = document.getElementById('kpi-ssn');
+  kSsn.textContent = (ssnV * 1000).toFixed(0) + ' mV';
+  kSsn.className = 'v ' + (ssnV <= vdd * 0.15 ? 'good' : (ssnV <= vdd * 0.25 ? 'warn' : 'bad'));
+
+  const cv = document.getElementById('cv-pdn'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 64, padR = 24, padT = 28, padB = 48, plotW = W - padL - padR, plotH = H - padT - padB;
+  const logFMin = Math.log10(fMin), logFMax = Math.log10(fMax), zMin = 1e-3, zMax = 1.0;
+  const logZMin = Math.log10(zMin), logZMax = Math.log10(zMax);
+  const fx = f => padL + ((Math.log10(f) - logFMin) / (logFMax - logFMin)) * plotW;
+  const zy = z => padT + plotH - ((Math.log10(Math.max(zMin, Math.min(zMax, z))) - logZMin) / (logZMax - logZMin)) * plotH;
+
+  ctx.font = '11px ui-monospace, monospace';
+  for (let exp = 4; exp <= 9; exp++) {
+    const x = fx(Math.pow(10, exp));
+    ctx.strokeStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+    const lbl = exp < 6 ? Math.pow(10, exp - 3) + 'k' : (exp < 9 ? Math.pow(10, exp - 6) + 'M' : '1G');
+    ctx.fillText(lbl + 'Hz', x, padT + plotH + 18);
+  }
+  [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0].forEach(zt => {
+    const y = zy(zt);
+    ctx.strokeStyle = '#1e293b'; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'right';
+    ctx.fillText(zt >= 1 ? '1 Ω' : (zt * 1000).toFixed(0) + ' mΩ', padL - 8, y + 4);
+  });
+  function plotCurve(arr, color, width, dash) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+    ctx.beginPath(); arr.forEach((v, i) => { const x = fx(freqs[i]), y = zy(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  plotCurve(zVrmArr, 'rgba(148,163,184,0.35)', 1.2, [4, 4]);
+  plotCurve(z1Arr, 'rgba(56,189,248,0.45)', 1.3, [3, 3]);
+  plotCurve(z2Arr, 'rgba(167,139,250,0.45)', 1.3, [3, 3]);
+  const yTgt = zy(zTarget);
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.moveTo(padL, yTgt); ctx.lineTo(padL + plotW, yTgt); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#34d399'; ctx.font = 'bold 11.5px ui-monospace, monospace'; ctx.textAlign = 'left';
+  ctx.fillText('Z_target = ' + (zTarget * 1000).toFixed(1) + ' mΩ', padL + 8, yTgt - 6);
+  plotCurve(zTotArr, '#f59e0b', 2.8, []);
+  const xPeak = fx(fAnti), yPeak = zy(maxZ);
+  ctx.fillStyle = maxZ > zTarget ? '#f43f5e' : '#34d399';
+  ctx.beginPath(); ctx.arc(xPeak, yPeak, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.font = 'bold 11.5px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(`反谐振峰 ${(maxZ * 1000).toFixed(1)} mΩ @ ${(fAnti / 1e6).toFixed(1)} MHz`, Math.min(W - 110, Math.max(padL + 95, xPeak)), yPeak - 12);
+  ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#f59e0b'; ctx.fillText('━━ 总 PDN |Z(f)|', padL, H - 12);
+  ctx.fillStyle = '#34d399'; ctx.fillText('--- 目标阻抗 Z_target', padL + 120, H - 12);
+  ctx.fillStyle = '#38bdf8'; ctx.fillText('··· 中频 10μF MLCC', padL + 270, H - 12);
+  ctx.fillStyle = '#a78bfa'; ctx.fillText('··· 高频 0.1μF MLCC', padL + 410, H - 12);
+}
+
+['pdn-vdd', 'pdn-di', 'pdn-rip', 'pdn-n1', 'pdn-n2', 'pdn-esr2', 'pdn-nio'].forEach(id => document.getElementById(id).addEventListener('input', drawPDN));
+document.getElementById('pdn-preset-peak').addEventListener('click', () => {
+  document.getElementById('pdn-vdd').value = 1.0; document.getElementById('pdn-di').value = 12;
+  document.getElementById('pdn-rip').value = 5; document.getElementById('pdn-n1').value = 2;
+  document.getElementById('pdn-n2').value = 4; document.getElementById('pdn-esr2').value = 3;
+  document.getElementById('pdn-nio').value = 32; drawPDN();
+});
+document.getElementById('pdn-preset-flat').addEventListener('click', () => {
+  document.getElementById('pdn-vdd').value = 1.0; document.getElementById('pdn-di').value = 10;
+  document.getElementById('pdn-rip').value = 5; document.getElementById('pdn-n1').value = 10;
+  document.getElementById('pdn-n2').value = 16; document.getElementById('pdn-esr2').value = 28;
+  document.getElementById('pdn-nio').value = 16; drawPDN();
+});
+
+renderMesiLog(); drawRTOS(); drawPipe(); drawPDN();
+</script>
+</body>
+</html>

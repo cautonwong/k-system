@@ -233,6 +233,7 @@ const BUILTIN_MATH_SNAPSHOT = {
 window.ACTIVE_SUBJECT_SLUG = "math-1981-exp";
 window.ACTIVE_SUBJECT_LIVEBOOK = null;
     window.KP_MATERIALS = {};
+    window.KP_LIVEBOOKS = {};
     window.ACTIVE_SUBJECT_SPINE = [];
     state.activeMatIdx = -1;
 
@@ -258,6 +259,7 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     window.ACTIVE_SUBJECT_SLUG = "math-1981-exp";
     window.ACTIVE_SUBJECT_LIVEBOOK = null;
     window.KP_MATERIALS = {};
+    window.KP_LIVEBOOKS = {};
     window.ACTIVE_SUBJECT_SPINE = [];
     state.activeMatIdx = -1;
     if (typeof PILLAR_META !== "undefined") PILLAR_META = BUILTIN_MATH_SNAPSHOT.pillarMeta.map(x => ({ ...x }));
@@ -314,14 +316,34 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     // Populate KP_BODIES, SEC_PROBLEMS, KP_VIDEO_MAP, VIDEO_SECTIONS natively
     const newBodies = {};
     const newMaterials = {};
+    const newLivebooks = {};
     const newSecProbs = {};
     const newKpVidMap = {};
     const newVidSecs = {};
+    if (Array.isArray(data.video_sections)) {
+      data.video_sections.forEach(vs => {
+        const vidKey = String(10000 + (vs.i || 0));
+        newVidSecs[vidKey] = {
+          i: vs.i || 0, v: vs.v || 1, c: vs.c || 1, s: vs.s || vs.i || 1,
+          t: vs.t || "Manim 专题精讲",
+          p: vs.p || "",
+          d: vs.d || "1080p Manim 脚本",
+          m: vs.m || "",
+          f: vs.f || "",
+          vs: Array.isArray(vs.vs) ? vs.vs : [],
+          srt: vs.srt || "", py: vs.py || vs.f || "",
+        };
+      });
+    }
     rawNodes.forEach(n => {
       const k = String(n.id);
       newBodies[k] = n.book_html || `<p class="leading-relaxed">${n.chapter || n.title}</p>`;
       if (Array.isArray(n.materials) && n.materials.length) newMaterials[k] = n.materials;
-      newKpVidMap[k] = [n.id];
+      if (Array.isArray(n.livebooks) && n.livebooks.length) newLivebooks[k] = n.livebooks;
+      const matchedManims = Array.isArray(data.video_sections)
+        ? data.video_sections.filter(vs => Array.isArray(vs.kp_ids) && vs.kp_ids.includes(n.id))
+        : [];
+      newKpVidMap[k] = [n.id, ...matchedManims.map(m => 10000 + (m.i || 0))];
       newSecProbs[k] = {
         v: n.vol || 1, c: n.vol || 1, s: n.id,
         t: n.title || `KP ${n.id}`,
@@ -329,22 +351,27 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
         ex: n.examples || [],
         pr: n.exercises || [],
       };
-      const matchedManim = Array.isArray(data.video_sections)
-        ? data.video_sections.find(vs => Array.isArray(vs.kp_ids) && vs.kp_ids.includes(n.id))
-        : null;
+      const primaryManim = matchedManims[0] || null;
       const vidLinks = [];
       if (n.source_url) vidLinks.push({ label: "打开原版教材 PDF ↗", url: n.source_url, id: "" });
-      if (matchedManim && matchedManim.f) vidLinks.push({ label: `🎬 ${matchedManim.t} (Manim 脚本)`, url: matchedManim.f, id: "" });
-      if (matchedManim && Array.isArray(matchedManim.vs)) matchedManim.vs.forEach(x => vidLinks.push(x));
+      if (Array.isArray(n.materials)) {
+        const seenUrl = new Set(n.source_url ? [n.source_url] : []);
+        n.materials.forEach(m => {
+          if (m.book_url && !seenUrl.has(m.book_url)) {
+            seenUrl.add(m.book_url);
+            vidLinks.push({ label: `📖 ${(m.book_title || "教材").split("(")[0].trim()} PDF ↗`, url: m.book_url, id: "" });
+          }
+        });
+      }
       newVidSecs[k] = {
         i: n.id, v: n.vol || 1, c: n.vol || 1, s: n.id,
         t: n.title || `KP ${n.id}`,
         p: n.page_ref || "",
-        d: matchedManim ? "原版 PDF + Manim 精讲脚本" : "原版教材 PDF + 交互实验室",
-        m: `原书出处：${n.source_book || "Drive 教材"}（${n.page_ref || ""}）。${matchedManim ? matchedManim.m : "点击下方按钮打开 Google Drive 原版教材 PDF 或顶部「📖 Livebook」进入交互实验台。"}`,
+        d: matchedManims.length ? `原版 PDF + ${matchedManims.length} 节 Manim 精讲` : "原版教材 PDF + 交互实验室",
+        m: `原书出处：${n.source_book || "Drive 教材"}（${n.page_ref || ""}）。${primaryManim ? primaryManim.m : "点击下方按钮打开 Google Drive 原版教材 PDF 或顶部「📖 Livebook」进入交互实验台。"}`,
         f: n.source_url || "",
         vs: vidLinks,
-        srt: "", py: "",
+        srt: "", py: primaryManim ? (primaryManim.f || "") : "",
       };
     });
 
@@ -384,6 +411,7 @@ window.loadSubjectIntoMainCanvas = function(slug, data) {
     EDGE_WHY = newEdgeWhy;
     KP_BODIES = newBodies;
     window.KP_MATERIALS = newMaterials;
+    window.KP_LIVEBOOKS = newLivebooks;
     window.ACTIVE_SUBJECT_SPINE = Array.isArray(sub.spine) ? sub.spine : [];
     state.activeMatIdx = -1;
     SEC_PROBLEMS = newSecProbs;

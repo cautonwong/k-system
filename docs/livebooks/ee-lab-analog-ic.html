@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>模拟 IC、晶体管放大级与锁相环 (PLL) 交互实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8;
+    --acc:#38bdf8; --acc2:#a78bfa; --ok:#34d399; --warn:#fbbf24; --err:#f87171;
+    --canvas:#0b1220; --box:#0f172a; --grid:#1e293b; --axis:#475569;
+  }
+  body.light {
+    --bg:#f8fafc; --card:#ffffff; --line:#cbd5e1; --txt:#0f172a; --muted:#475569;
+    --acc:#0284c7; --acc2:#7c3aed; --ok:#059669; --warn:#d97706; --err:#dc2626;
+    --canvas:#f1f5f9; --box:#f8fafc; --grid:#e2e8f0; --axis:#94a3b8;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; transition:background .2s,color .2s; }
+  .wrap { max-width:1120px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; }
+  .hdr-right { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--txt); cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  body.light .tab.active, body.light .tab:hover { color:#ffffff; }
+  .btn { padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--txt); cursor:pointer; font-size:12px; font-weight:600; }
+  .btn.active, .btn:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  body.light .btn.active, body.light .btn:hover { color:#ffffff; }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:330px 1fr; gap:16px; }
+  @media(max-width:860px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:var(--txt); margin-bottom:4px; }
+  .ctrl label b { font-family:ui-monospace,monospace; color:var(--acc); }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .seg { display:flex; gap:6px; margin-bottom:12px; }
+  .seg button { flex:1; }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:var(--box); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:14.5px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  canvas { width:100%; height:320px; background:var(--canvas); border:1px solid var(--line); border-radius:8px; display:block; }
+  .note { font-size:12.5px; color:var(--txt); line-height:1.6; margin-top:10px; padding:10px; background:var(--box); border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:11.5px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>模拟 IC、晶体管放大级与锁相环 (PLL) 交互实验室</h1>
+      <div style="font-size:12.5px;color:var(--muted);margin-top:4px">
+        Sedra/Smith + AoE x-Chapters + Razavi PLL + Agarwal MIT 6.002 · 覆盖节点 KP 101–114
+      </div>
+    </div>
+    <div class="hdr-right">
+      <button class="btn" id="themeBtn" onclick="toggleTheme()">切换浅色/深色</button>
+      <span class="badge">电路与模拟电子 · Livebook #3</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="qpoint">1. BJT / MOSFET 静态工作点 Q 与负载线</button>
+    <button class="tab" data-tab="miller">2. 共源放大级增益与米勒极点波特图</button>
+    <button class="tab" data-tab="pll">3. 二阶电荷泵锁相环 (PLL) 带宽与相位裕度</button>
+  </div>
+
+  <!-- TAB 1: Q-Point & Load Line -->
+  <div class="panel active" id="tab-qpoint">
+    <div class="card">
+      <div class="seg">
+        <button class="btn active" id="btnMos" onclick="setDev('mos')">NMOS (平方律)</button>
+        <button class="btn" id="btnBjt" onclick="setDev('bjt')">NPN BJT (β 模型)</button>
+      </div>
+      <div class="ctrl"><label>电源电压 V_DD / V_CC (V) <b id="qVddV">5.0</b></label><input id="qVdd" type="range" min="1.8" max="15" step="0.1" value="5.0"></div>
+      <div class="ctrl"><label>负载电阻 R_D / R_C (kΩ) <b id="qRdV">2.0</b></label><input id="qRd" type="range" min="0.2" max="10" step="0.1" value="2.0"></div>
+      <div class="ctrl"><label id="qCtrlLbl">栅源偏置 V_GS (V) <b id="qBiasV">1.80</b></label><input id="qBias" type="range" min="0.5" max="4.0" step="0.05" value="1.80"></div>
+      <div class="ctrl"><label id="qParamLbl">跨导因子 k_n = μC_ox(W/L) (mA/V²) <b id="qParamV">2.0</b></label><input id="qParam" type="range" min="0.5" max="8.0" step="0.1" value="2.0"></div>
+      <div class="ctrl"><label>厄利/沟道调制 λ (1/V) <b id="qLamV">0.02</b></label><input id="qLam" type="range" min="0.00" max="0.10" step="0.005" value="0.02"></div>
+      <div class="note" id="qNote"></div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">静态电流 I_Q</div><div class="kpi-v" id="kIq">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">静态管压降 V_Q</div><div class="kpi-v" id="kVq">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">跨导 g_m</div><div class="kpi-v" id="kGm">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">小信号增益 |A_v|</div><div class="kpi-v" id="kAvQ">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">器件静态功耗 P_Q</div><div class="kpi-v" id="kPq">—</div></div>
+      </div>
+      <canvas id="cvQ" width="700" height="320"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>输出特性曲线族</span>
+        <span><i class="dot" style="background:#fbbf24"></i>直流负载线 V_Q = V_DD - I_Q R_D</span>
+        <span><i class="dot" style="background:#34d399"></i>当前静态工作点 Q</span>
+        <span><i class="dot" style="background:#f87171"></i>线性/饱和边界</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: Common-Source Gain & Miller Pole Bode Plot -->
+  <div class="panel" id="tab-miller">
+    <div class="card">
+      <div class="ctrl"><label>跨导 g_m (mS) <b id="mGmV">10.0</b></label><input id="mGm" type="range" min="1" max="40" step="0.5" value="10"></div>
+      <div class="ctrl"><label>漏极负载电阻 R_D (kΩ) <b id="mRdV">2.0</b></label><input id="mRd" type="range" min="0.2" max="10" step="0.1" value="2.0"></div>
+      <div class="ctrl"><label>信号源内阻 R_sig (kΩ) <b id="mRsigV">1.0</b></label><input id="mRsig" type="range" min="0.05" max="10" step="0.05" value="1.0"></div>
+      <div class="ctrl"><label>栅源电容 C_gs (pF) <b id="mCgsV">2.0</b></label><input id="mCgs" type="range" min="0.2" max="20" step="0.2" value="2.0"></div>
+      <div class="ctrl"><label>栅漏米勒电容 C_gd (pF) <b id="mCgdV">1.0</b></label><input id="mCgd" type="range" min="0.05" max="10" step="0.05" value="1.0"></div>
+      <div class="ctrl"><label>输出负载电容 C_L (pF) <b id="mClV">5.0</b></label><input id="mCl" type="range" min="0.5" max="50" step="0.5" value="5.0"></div>
+      <div class="note" id="mNote"></div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">中频增益 |A_v0|</div><div class="kpi-v" id="kAv0">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">米勒输入电容 C_in</div><div class="kpi-v" id="kCin">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">主极点 f_p1 (OCTC)</div><div class="kpi-v" id="kFp1">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">右半平面零点 f_z</div><div class="kpi-v" id="kFz">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">增益带宽积 GBW</div><div class="kpi-v" id="kGbw">—</div></div>
+      </div>
+      <canvas id="cvM" width="700" height="320"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>幅频响应 |A_v(jf)| (dB)</span>
+        <span><i class="dot" style="background:#a78bfa"></i>相频响应 ∠A_v(jf) (deg)</span>
+        <span><i class="dot" style="background:#fbbf24"></i>-3 dB 主极点 f_p1</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: PLL 2nd-Order Loop Bandwidth & Phase Margin -->
+  <div class="panel" id="tab-pll">
+    <div class="card">
+      <div class="ctrl"><label>电荷泵电流 I_CP (μA) <b id="pIcpV">100</b></label><input id="pIcp" type="range" min="10" max="500" step="5" value="100"></div>
+      <div class="ctrl"><label>VCO 增益 K_VCO (MHz/V) <b id="pKvcoV">100</b></label><input id="pKvco" type="range" min="10" max="400" step="5" value="100"></div>
+      <div class="ctrl"><label>分频比 N <b id="pNV">32</b></label><input id="pN" type="range" min="4" max="128" step="1" value="32"></div>
+      <div class="ctrl"><label>环路电阻 R_1 (kΩ) <b id="pR1V">10.0</b></label><input id="pR1" type="range" min="1" max="50" step="0.5" value="10.0"></div>
+      <div class="ctrl"><label>主积分电容 C_1 (pF) <b id="pC1V">100</b></label><input id="pC1" type="range" min="10" max="500" step="5" value="100"></div>
+      <div class="ctrl"><label>纹波抑制电容 C_2 (pF) <b id="pC2V">10</b></label><input id="pC2" type="range" min="1" max="100" step="1" value="10"></div>
+      <div class="note" id="pNote"></div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">自然频率 f_n</div><div class="kpi-v" id="kFn">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">阻尼比 ζ</div><div class="kpi-v" id="kPllZeta">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">环路带宽 f_c (0 dB)</div><div class="kpi-v" id="kFc">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">相位裕度 PM</div><div class="kpi-v" id="kPm">—</div></div>
+      </div>
+      <canvas id="cvP" width="700" height="320"></canvas>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>开环增益 |G_OL(jf)| (dB)</span>
+        <span><i class="dot" style="background:#a78bfa"></i>开环相位 ∠G_OL(jf) (deg)</span>
+        <span><i class="dot" style="background:#34d399"></i>穿越频率 f_c 与相位裕度 PM</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let devMode = "mos";
+let activeTab = "qpoint";
+
+function cssVar(name) {
+  return getComputedStyle(document.body).getPropertyValue(name).trim();
+}
+function toggleTheme() {
+  document.body.classList.toggle("light");
+  drawAll();
+}
+
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    activeTab = btn.dataset.tab;
+    document.getElementById("tab-" + activeTab).classList.add("active");
+    drawAll();
+  });
+});
+
+function setDev(mode) {
+  devMode = mode;
+  document.getElementById("btnMos").classList.toggle("active", mode === "mos");
+  document.getElementById("btnBjt").classList.toggle("active", mode === "bjt");
+  const qBias = document.getElementById("qBias");
+  const qParam = document.getElementById("qParam");
+  if (mode === "mos") {
+    document.getElementById("qCtrlLbl").innerHTML = '栅源偏置 V_GS (V) <b id="qBiasV">1.80</b>';
+    qBias.min = "0.5"; qBias.max = "4.0"; qBias.step = "0.05"; qBias.value = "1.80";
+    document.getElementById("qParamLbl").innerHTML = '跨导因子 k_n = μC_ox(W/L) (mA/V²) <b id="qParamV">2.0</b>';
+    qParam.min = "0.5"; qParam.max = "8.0"; qParam.step = "0.1"; qParam.value = "2.0";
+  } else {
+    document.getElementById("qCtrlLbl").innerHTML = '基极偏置电流 I_B (μA) <b id="qBiasV">20</b>';
+    qBias.min = "2"; qBias.max = "80"; qBias.step = "1"; qBias.value = "20";
+    document.getElementById("qParamLbl").innerHTML = '共射电流增益 β <b id="qParamV">100</b>';
+    qParam.min = "20"; qParam.max = "300"; qParam.step = "5"; qParam.value = "100";
+  }
+  drawQPoint();
+}
+
+function mosId(vgs, vds, kn, lam) {
+  const Vth = 0.7;
+  if (vgs <= Vth) return 0;
+  const vov = vgs - Vth;
+  if (vds < vov) {
+    return kn * (vov * vds - 0.5 * vds * vds) * (1 + lam * vds);
+  }
+  return 0.5 * kn * vov * vov * (1 + lam * vds);
+}
+
+function bjtIc(ib_uA, vce, beta, lam) {
+  const icSat = (beta * ib_uA) / 1000; // mA
+  const knee = 0.25;
+  const shape = 1 - Math.exp(-vce / knee);
+  return icSat * shape * (1 + lam * vce);
+}
+
+function drawQPoint() {
+  const Vdd = +document.getElementById("qVdd").value;
+  const Rd = +document.getElementById("qRd").value; // kOhm
+  const bias = +document.getElementById("qBias").value;
+  const param = +document.getElementById("qParam").value;
+  const lam = +document.getElementById("qLam").value;
+
+  document.getElementById("qVddV").textContent = Vdd.toFixed(1);
+  document.getElementById("qRdV").textContent = Rd.toFixed(1);
+  document.getElementById("qBiasV").textContent = devMode === "mos" ? bias.toFixed(2) : bias.toFixed(0);
+  document.getElementById("qParamV").textContent = devMode === "mos" ? param.toFixed(1) : param.toFixed(0);
+  document.getElementById("qLamV").textContent = lam.toFixed(3);
+
+  // Solve intersection of load line I_load = (Vdd - V)/Rd with device curve via bisection
+  let lo = 0, hi = Vdd;
+  for (let iter = 0; iter < 50; iter++) {
+    const mid = 0.5 * (lo + hi);
+    const iDev = devMode === "mos" ? mosId(bias, mid, param, lam) : bjtIc(bias, mid, param, lam);
+    const iLoad = (Vdd - mid) / Rd;
+    if (iDev < iLoad) lo = mid; else hi = mid;
+  }
+  const Vq = 0.5 * (lo + hi);
+  const Iq = (Vdd - Vq) / Rd; // mA
+  const ro = (lam > 1e-4 && Iq > 1e-4) ? (1 / (lam * Iq)) : 1e6; // kOhm
+  let gm = 0, region = "";
+  if (devMode === "mos") {
+    const Vth = 0.7;
+    if (bias <= Vth) { gm = 0; region = "截止区 (Cutoff)"; }
+    else if (Vq < bias - Vth) { gm = param * Vq; region = "线性/三极管区 (Triode) — 增益严重衰减"; }
+    else { gm = param * (bias - Vth); region = "饱和放大区 (Saturation) — 理想线性放大"; }
+  } else {
+    gm = Iq / 0.02585; // mS
+    region = Vq < 0.35 ? "深饱和区 (Saturation) — 输出削波" : (Iq < 0.02 ? "近截止区" : "正向放大区 (Active) — 理想线性放大");
+  }
+  const Rout = (Rd * ro) / (Rd + ro);
+  const Av = gm * Rout;
+  const Pq = Vq * Iq; // mW
+
+  document.getElementById("kIq").textContent = Iq.toFixed(2) + " mA";
+  document.getElementById("kVq").textContent = Vq.toFixed(2) + " V";
+  document.getElementById("kGm").textContent = gm.toFixed(2) + " mS";
+  document.getElementById("kAvQ").textContent = Av.toFixed(1) + " V/V";
+  document.getElementById("kPq").textContent = Pq.toFixed(1) + " mW";
+  document.getElementById("qNote").innerHTML =
+    `<b>当前工作区：</b>${region}。<br>直流负载线斜率 -1/R = -${(1/Rd).toFixed(2)} mA/V；考虑厄利/沟道调制后 r_o = ${ro > 999 ? ">1 MΩ" : ro.toFixed(1) + " kΩ"}，中频电压增益 A_v = -g_m(R_D || r_o) = -${Av.toFixed(1)}。`;
+
+  const cv = document.getElementById("cvQ"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 52, padR = 24, padT = 26, padB = 36;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const Vmax = Math.max(Vdd * 1.1, 6);
+  const Imax = Math.max((Vdd / Rd) * 1.25, Iq * 1.5, 4);
+
+  const tx = v => padL + (v / Vmax) * pw;
+  const ty = i => padT + ph - (i / Imax) * ph;
+
+  // Grid
+  ctx.strokeStyle = cssVar("--grid"); ctx.lineWidth = 1;
+  for (let k = 0; k <= 5; k++) {
+    const y = padT + (k / 5) * ph;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    const x = padL + (k / 5) * pw;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+  }
+  ctx.strokeStyle = cssVar("--axis"); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL, H - padB); ctx.lineTo(W - padR, H - padB); ctx.stroke();
+
+  // Curves family
+  const steps = devMode === "mos" ? [1.2, 1.6, 2.0, 2.4, 2.8, 3.2] : [10, 20, 30, 40, 50, 60];
+  steps.forEach(val => {
+    ctx.strokeStyle = Math.abs(val - bias) < (devMode === "mos" ? 0.15 : 3) ? "#38bdf8" : "rgba(56,189,248,0.35)";
+    ctx.lineWidth = Math.abs(val - bias) < (devMode === "mos" ? 0.15 : 3) ? 2.4 : 1.3;
+    ctx.beginPath();
+    for (let px = 0; px <= 160; px++) {
+      const v = (px / 160) * Vmax;
+      const i = devMode === "mos" ? mosId(val, v, param, lam) : bjtIc(val, v, param, lam);
+      const x = tx(v), y = ty(Math.min(i, Imax));
+      if (px === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  });
+
+  // Active bias curve highlighted
+  ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let px = 0; px <= 160; px++) {
+    const v = (px / 160) * Vmax;
+    const i = devMode === "mos" ? mosId(bias, v, param, lam) : bjtIc(bias, v, param, lam);
+    const x = tx(v), y = ty(Math.min(i, Imax));
+    if (px === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Saturation/Triode boundary
+  ctx.strokeStyle = "#f87171"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (devMode === "mos") {
+    for (let px = 0; px <= 100; px++) {
+      const vov = (px / 100) * Math.min(Vmax, 4.5);
+      const i = 0.5 * param * vov * vov;
+      const x = tx(vov), y = ty(Math.min(i, Imax));
+      if (px === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  } else {
+    ctx.moveTo(tx(0.3), ty(0)); ctx.lineTo(tx(0.3), ty(Imax));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // DC Load line
+  ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(tx(0), ty(Math.min(Vdd / Rd, Imax)));
+  ctx.lineTo(tx(Vdd), ty(0));
+  ctx.stroke();
+
+  // Q-point dot
+  ctx.fillStyle = "#34d399";
+  ctx.beginPath(); ctx.arc(tx(Vq), ty(Iq), 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = cssVar("--txt"); ctx.font = "bold 12px monospace";
+  ctx.fillText(`Q(${Vq.toFixed(2)}V, ${Iq.toFixed(2)}mA)`, Math.min(tx(Vq) + 10, W - 155), Math.max(ty(Iq) - 10, 22));
+
+  // Labels
+  ctx.fillStyle = cssVar("--muted"); ctx.font = "11.5px monospace";
+  ctx.fillText(devMode === "mos" ? "V_DS (V)" : "V_CE (V)", W / 2 - 20, H - 10);
+  ctx.fillText(devMode === "mos" ? "I_D (mA)" : "I_C (mA)", 6, 18);
+  for (let k = 0; k <= 5; k++) {
+    ctx.fillText(((k / 5) * Vmax).toFixed(1), padL + (k / 5) * pw - 10, H - padB + 16);
+    ctx.fillText((((5 - k) / 5) * Imax).toFixed(1), 8, padT + (k / 5) * ph + 4);
+  }
+}
+
+function drawMiller() {
+  const gm = +document.getElementById("mGm").value * 1e-3; // S
+  const Rd = +document.getElementById("mRd").value * 1e3; // Ohm
+  const Rsig = +document.getElementById("mRsig").value * 1e3; // Ohm
+  const Cgs = +document.getElementById("mCgs").value * 1e-12; // F
+  const Cgd = +document.getElementById("mCgd").value * 1e-12; // F
+  const CL = +document.getElementById("mCl").value * 1e-12; // F
+
+  document.getElementById("mGmV").textContent = (gm * 1e3).toFixed(1);
+  document.getElementById("mRdV").textContent = (Rd / 1e3).toFixed(1);
+  document.getElementById("mRsigV").textContent = (Rsig / 1e3).toFixed(2);
+  document.getElementById("mCgsV").textContent = (Cgs * 1e12).toFixed(1);
+  document.getElementById("mCgdV").textContent = (Cgd * 1e12).toFixed(2);
+  document.getElementById("mClV").textContent = (CL * 1e12).toFixed(1);
+
+  const Av0 = gm * Rd;
+  const Av0_dB = 20 * Math.log10(Math.max(Av0, 1e-6));
+  const Cin = Cgs + Cgd * (1 + Av0);
+  // Exact 2nd-order transfer function for CS stage:
+  // H(s) = (-gm*Rd * (1 - s*Cgd/gm)) / (1 + a*s + b*s^2)
+  const a = Rsig * (Cgs + Cgd * (1 + gm * Rd)) + Rd * (Cgd + CL);
+  const b = Rsig * Rd * (Cgs * Cgd + Cgs * CL + Cgd * CL);
+  const fp1 = 1 / (2 * Math.PI * a);
+  const fz = gm / (2 * Math.PI * Cgd);
+  const gbw = Av0 * fp1;
+
+  document.getElementById("kAv0").textContent = Av0.toFixed(1) + ` (${Av0_dB.toFixed(1)} dB)`;
+  document.getElementById("kCin").textContent = (Cin * 1e12).toFixed(1) + " pF";
+  document.getElementById("kFp1").textContent = fmtFreq(fp1);
+  document.getElementById("kFz").textContent = fmtFreq(fz);
+  document.getElementById("kGbw").textContent = fmtFreq(gbw);
+  document.getElementById("mNote").innerHTML =
+    `<b>米勒放大效应：</b>跨接电容 C_gd 折算到输入端被放大 (1 + g_m R_D) = ${(1 + Av0).toFixed(1)} 倍，使 C_in 膨胀至 ${(Cin*1e12).toFixed(1)} pF。<br>右半平面 (RHP) 零点 f_z = g_m/(2πC_gd) = ${fmtFreq(fz)} 会额外引入负相移，恶化多级反馈相位裕度。`;
+
+  const cv = document.getElementById("cvM"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 52, padR = 46, padT = 24, padB = 36;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const fMin = 1e4, fMax = 1e10; // 10 kHz to 10 GHz
+  const logMin = Math.log10(fMin), logMax = Math.log10(fMax);
+  const dbMin = -20, dbMax = 50;
+
+  const tx = f => padL + ((Math.log10(f) - logMin) / (logMax - logMin)) * pw;
+  const tyDb = db => padT + ph - ((db - dbMin) / (dbMax - dbMin)) * ph;
+  const tyPh = deg => padT + ph - ((deg - (-360)) / (0 - (-360))) * ph;
+
+  ctx.strokeStyle = cssVar("--grid"); ctx.lineWidth = 1;
+  for (let dec = 4; dec <= 10; dec++) {
+    const x = tx(Math.pow(10, dec));
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+    ctx.fillStyle = cssVar("--muted"); ctx.font = "11px monospace";
+    const lbl = dec >= 9 ? (Math.pow(10, dec-9)+"G") : (dec >= 6 ? (Math.pow(10, dec-6)+"M") : (Math.pow(10, dec-3)+"k"));
+    ctx.fillText(lbl, x - 10, H - padB + 16);
+  }
+  for (let db = dbMin; db <= dbMax; db += 10) {
+    const y = tyDb(db);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillStyle = cssVar("--muted"); ctx.font = "11px monospace";
+    ctx.fillText(db + "dB", 6, y + 4);
+  }
+
+  // Magnitude & Phase curves
+  const N = 260;
+  ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.4; ctx.beginPath();
+  const phasePts = [];
+  for (let i = 0; i <= N; i++) {
+    const f = Math.pow(10, logMin + (i / N) * (logMax - logMin));
+    const w = 2 * Math.PI * f;
+    // Numerator: -Av0 * (1 - j*w*Cgd/gm)
+    const nr = -Av0, ni = Av0 * w * Cgd / gm;
+    // Denominator: (1 - b*w^2) + j*(a*w)
+    const dr = 1 - b * w * w, di = a * w;
+    const denom = dr * dr + di * di;
+    const hr = (nr * dr + ni * di) / denom;
+    const hi = (ni * dr - nr * di) / denom;
+    const mag = Math.hypot(hr, hi);
+    const db = Math.max(dbMin, Math.min(dbMax, 20 * Math.log10(Math.max(mag, 1e-9))));
+    // Unwrapped phase starting at -180 deg
+    let phDeg = -180 - Math.atan(w * Cgd / gm) * 180 / Math.PI - Math.atan2(di, dr) * 180 / Math.PI;
+    if (phDeg < -360) phDeg = -360;
+    const x = tx(f), y = tyDb(db);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    phasePts.push([x, tyPh(phDeg)]);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 1.8; ctx.setLineDash([5, 3]); ctx.beginPath();
+  phasePts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1]));
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Mark fp1
+  if (fp1 >= fMin && fp1 <= fMax) {
+    const xf = tx(fp1);
+    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(xf, padT); ctx.lineTo(xf, H - padB); ctx.stroke();
+    ctx.fillStyle = "#fbbf24"; ctx.font = "bold 11px monospace";
+    ctx.fillText("f_p1=" + fmtFreq(fp1), Math.min(xf + 5, W - 120), padT + 14);
+  }
+  ctx.fillStyle = "#a78bfa"; ctx.font = "11px monospace";
+  ctx.fillText("0°", W - padR + 4, tyPh(0) + 4);
+  ctx.fillText("-180°", W - padR + 4, tyPh(-180) + 4);
+  ctx.fillText("-360°", W - padR + 4, tyPh(-360) + 4);
+}
+
+function drawPLL() {
+  const Icp = +document.getElementById("pIcp").value * 1e-6; // A
+  const Kvco_MHz = +document.getElementById("pKvco").value; // MHz/V
+  const Kvco = Kvco_MHz * 1e6 * 2 * Math.PI; // rad/s/V
+  const Ndiv = +document.getElementById("pN").value;
+  const R1 = +document.getElementById("pR1").value * 1e3; // Ohm
+  const C1 = +document.getElementById("pC1").value * 1e-12; // F
+  const C2 = +document.getElementById("pC2").value * 1e-12; // F
+
+  document.getElementById("pIcpV").textContent = (Icp * 1e6).toFixed(0);
+  document.getElementById("pKvcoV").textContent = Kvco_MHz.toFixed(0);
+  document.getElementById("pNV").textContent = Ndiv.toFixed(0);
+  document.getElementById("pR1V").textContent = (R1 / 1e3).toFixed(1);
+  document.getElementById("pC1V").textContent = (C1 * 1e12).toFixed(0);
+  document.getElementById("pC2V").textContent = (C2 * 1e12).toFixed(0);
+
+  // Type-II 3rd-order Charge-Pump PLL open-loop transfer function:
+  // G_OL(s) = (Icp / (2*pi)) * (Kvco / (N * s)) * Z_LF(s)
+  // Z_LF(s) = (1 + s*R1*C1) / (s*(C1 + C2) * (1 + s*R1*C1*C2/(C1+C2)))
+  const K = (Icp / (2 * Math.PI)) * (Kvco / Ndiv);
+  const wn = Math.sqrt(K / C1);
+  const zeta = 0.5 * R1 * C1 * wn;
+  const tz = R1 * C1;
+  const tp = R1 * (C1 * C2) / (C1 + C2);
+
+  function pllOL(f) {
+    const w = 2 * Math.PI * f;
+    const magZ = Math.hypot(1, w * tz) / (w * (C1 + C2) * Math.hypot(1, w * tp));
+    const mag = (K / w) * magZ;
+    const ph = -180 + Math.atan(w * tz) * 180 / Math.PI - Math.atan(w * tp) * 180 / Math.PI;
+    return { mag, db: 20 * Math.log10(Math.max(mag, 1e-12)), ph };
+  }
+
+  // Find unity-gain crossover frequency fc
+  let lo = 1e2, hi = 1e9;
+  for (let k = 0; k < 50; k++) {
+    const mid = Math.sqrt(lo * hi);
+    if (pllOL(mid).mag > 1) lo = mid; else hi = mid;
+  }
+  const fc = Math.sqrt(lo * hi);
+  const pm = 180 + pllOL(fc).ph;
+
+  document.getElementById("kFn").textContent = fmtFreq(wn / (2 * Math.PI));
+  document.getElementById("kPllZeta").textContent = zeta.toFixed(2);
+  document.getElementById("kFc").textContent = fmtFreq(fc);
+  document.getElementById("kPm").textContent = pm.toFixed(1) + "°";
+  const stabTxt = pm < 30 ? "<b style='color:var(--err)'>相位裕度过低 (&lt;30°)</b>：严重振铃甚至环路振荡！请增大 R_1 或减小 C_2。"
+    : (pm < 50 ? "<b style='color:var(--warn)'>轻欠阻尼 (30°–50°)</b>：锁定较快但存在相位超调。"
+    : "<b style='color:var(--ok)'>最佳稳定区 (50°–70°)</b>：锁定快速平滑且有效抑制参考杂散。");
+  document.getElementById("pNote").innerHTML =
+    `${stabTxt}<br>零点 f_z = ${fmtFreq(1/(2*Math.PI*tz))}，纹波极点 f_p = ${fmtFreq(1/(2*Math.PI*tp))}。工程准则要求 f_z &lt; f_c &lt; f_p 且 C_1/C_2 ≥ 10。`;
+
+  const cv = document.getElementById("cvP"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 52, padR = 46, padT = 24, padB = 36;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const fMin = 1e3, fMax = 1e8; // 1 kHz to 100 MHz
+  const logMin = Math.log10(fMin), logMax = Math.log10(fMax);
+  const dbMin = -60, dbMax = 80;
+
+  const tx = f => padL + ((Math.log10(f) - logMin) / (logMax - logMin)) * pw;
+  const tyDb = db => padT + ph - ((db - dbMin) / (dbMax - dbMin)) * ph;
+  const tyPh = deg => padT + ph - ((deg - (-200)) / (-80 - (-200))) * ph;
+
+  ctx.strokeStyle = cssVar("--grid"); ctx.lineWidth = 1;
+  for (let dec = 3; dec <= 8; dec++) {
+    const x = tx(Math.pow(10, dec));
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+    ctx.fillStyle = cssVar("--muted"); ctx.font = "11px monospace";
+    const lbl = dec >= 6 ? (Math.pow(10, dec-6)+"M") : (Math.pow(10, dec-3)+"k");
+    ctx.fillText(lbl, x - 10, H - padB + 16);
+  }
+  for (let db = dbMin; db <= dbMax; db += 20) {
+    const y = tyDb(db);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillStyle = cssVar("--muted"); ctx.font = "11px monospace";
+    ctx.fillText(db + "dB", 6, y + 4);
+  }
+  // 0 dB line
+  ctx.strokeStyle = cssVar("--axis"); ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(padL, tyDb(0)); ctx.lineTo(W - padR, tyDb(0)); ctx.stroke();
+
+  const Npts = 260;
+  ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.4; ctx.beginPath();
+  const phPts = [];
+  for (let i = 0; i <= Npts; i++) {
+    const f = Math.pow(10, logMin + (i / Npts) * (logMax - logMin));
+    const r = pllOL(f);
+    const db = Math.max(dbMin, Math.min(dbMax, r.db));
+    const x = tx(f), y = tyDb(db);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    phPts.push([x, tyPh(Math.max(-200, Math.min(-80, r.ph)))]);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 1.9; ctx.setLineDash([5, 3]); ctx.beginPath();
+  phPts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1]));
+  ctx.stroke(); ctx.setLineDash([]);
+
+  if (fc >= fMin && fc <= fMax) {
+    const xf = tx(fc);
+    ctx.strokeStyle = "#34d399"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(xf, padT); ctx.lineTo(xf, H - padB); ctx.stroke();
+    ctx.fillStyle = "#34d399";
+    ctx.beginPath(); ctx.arc(xf, tyDb(0), 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.font = "bold 11px monospace";
+    ctx.fillText(`f_c=${fmtFreq(fc)}, PM=${pm.toFixed(1)}°`, Math.min(xf + 6, W - 185), tyDb(0) - 8);
+  }
+  ctx.fillStyle = "#a78bfa"; ctx.font = "11px monospace";
+  ctx.fillText("-90°", W - padR + 4, tyPh(-90) + 4);
+  ctx.fillText("-135°", W - padR + 4, tyPh(-135) + 4);
+  ctx.fillText("-180°", W - padR + 4, tyPh(-180) + 4);
+}
+
+function fmtFreq(f) {
+  if (f >= 1e9) return (f / 1e9).toFixed(2) + " GHz";
+  if (f >= 1e6) return (f / 1e6).toFixed(2) + " MHz";
+  if (f >= 1e3) return (f / 1e3).toFixed(1) + " kHz";
+  return f.toFixed(1) + " Hz";
+}
+
+function drawAll() {
+  if (activeTab === "qpoint") drawQPoint();
+  else if (activeTab === "miller") drawMiller();
+  else drawPLL();
+}
+
+["qVdd","qRd","qBias","qParam","qLam"].forEach(id => document.getElementById(id).addEventListener("input", drawQPoint));
+["mGm","mRd","mRsig","mCgs","mCgd","mCl"].forEach(id => document.getElementById(id).addEventListener("input", drawMiller));
+["pIcp","pKvco","pN","pR1","pC1","pC2"].forEach(id => document.getElementById(id).addEventListener("input", drawPLL));
+
+drawQPoint();
+</script>
+</body>
+</html>

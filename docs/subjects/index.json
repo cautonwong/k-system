@@ -7,33 +7,33 @@
   },
   {
     "slug": "ee-unified-spine",
-    "name": "电子·信号·控制 (统一主线·9本书)",
-    "node_count": 64,
-    "edge_count": 119,
-    "description": "九部原著合流于同一条电子工程公理演绎主线：64 个细粒度核心知识点、119 条严格无环演绎边、246 道原书例题与习题、全套纯 Unicode 数学与 .kp-ans 空白默写自测。"
+    "name": "电子·信号·控制 (200 节点统一主线·130本原书)",
+    "node_count": 200,
+    "edge_count": 475,
+    "description": "130 部网盘原版教材合流于四大学科统一演绎主线：200 个核心知识点、475 条严格无环演绎边、1655 份多书对照教材卡、1728 道分书例题与 1719 道分书习题。"
   },
   {
     "slug": "ee-circuits-analog",
-    "name": "  ├─ 切片：电路与模拟电子",
-    "node_count": 13,
-    "edge_count": 17
+    "name": "  ├─ 切片：电路与模拟电子 (56节点·54本书)",
+    "node_count": 56,
+    "edge_count": 111
   },
   {
     "slug": "ee-digital-hardware",
-    "name": "  ├─ 切片：数字逻辑与硬件系统",
-    "node_count": 9,
-    "edge_count": 14
+    "name": "  ├─ 切片：数字逻辑与高速硬件 (53节点·31本书)",
+    "node_count": 53,
+    "edge_count": 97
   },
   {
     "slug": "ee-signals-dsp",
-    "name": "  ├─ 切片：信号系统与数字信号处理",
-    "node_count": 8,
-    "edge_count": 10
+    "name": "  ├─ 切片：信号与系统及 DSP (46节点·28本书)",
+    "node_count": 46,
+    "edge_count": 98
   },
   {
     "slug": "ee-control-power",
-    "name": "  └─ 切片：自动控制与现代估计",
-    "node_count": 8,
-    "edge_count": 11
+    "name": "  └─ 切片：自动控制与电力电子 (45节点·24本书)",
+    "node_count": 45,
+    "edge_count": 110
   }
 ]

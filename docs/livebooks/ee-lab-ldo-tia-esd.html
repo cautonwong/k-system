@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LDO 瞬态/PSRR、光电 TIA 补偿与射频 PA 效率交互实验室 | K-System</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131b31;
+    --panel-2: #192340;
+    --border: #263459;
+    --text: #e6ecf8;
+    --muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #a78bfa;
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --canvas-bg: #090e1c;
+    --grid: rgba(148, 163, 184, 0.16);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --border: #d7e0ee;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #7c3aed;
+    --good: #059669;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --canvas-bg: #ffffff;
+    --grid: rgba(15, 23, 42, 0.1);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.2px; }
+  header .sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 24px 0;
+    max-width: 1360px;
+    margin: 0 auto;
+  }
+  .tab {
+    padding: 9px 16px;
+    border-radius: 10px 10px 0 0;
+    border: 1px solid var(--border);
+    border-bottom: none;
+    background: var(--panel-2);
+    color: var(--muted);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  .tab.active {
+    background: var(--panel);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  main {
+    max-width: 1360px;
+    margin: 0 auto 36px;
+    padding: 0 24px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 0 12px 12px 12px;
+    padding: 20px;
+  }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 350px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .ctrl-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .ctrl-box h3 {
+    margin: 0 0 12px;
+    font-size: 0.95rem;
+    color: var(--accent);
+  }
+  .field { margin-bottom: 12px; }
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.83rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .field label strong { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .kpi .k { font-size: 0.76rem; color: var(--muted); }
+  .kpi .v { font-size: 1.05rem; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
+  .good { color: var(--good); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .accent { color: var(--accent); }
+  .canvas-stack {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 1120px) {
+    .canvas-stack { grid-template-columns: 1fr; }
+  }
+  .plot-wrap {
+    background: var(--canvas-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+  }
+  .plot-title {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  canvas {
+    width: 100%;
+    height: 290px;
+    display: block;
+    border-radius: 6px;
+  }
+  .note {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .note b { color: var(--text); }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>LDO 瞬态/PSRR、光电 TIA 补偿与射频 PA 效率交互实验室</h1>
+    <div class="sub">K-System Discipline 1 · Wave 6 工业级模拟系统综合仿真 (KP 120–125) · 纯 HTML5 Canvas 零外部依赖</div>
+  </div>
+  <div>
+    <button class="btn" id="themeToggle">切换亮/暗主题</button>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-pane="pane-ldo">1. LDO PSRR 与负载阶跃瞬态 (KP 120)</button>
+  <button class="tab" data-pane="pane-tia">2. 光电二极管 TIA 补偿与稳定性 (KP 121)</button>
+  <button class="tab" data-pane="pane-pa">3. 射频 PA 导通角效率与 Doherty 回退 (KP 123)</button>
+</div>
+
+<main>
+  <div class="card">
+    <!-- ==================== PANE 1: LDO ==================== -->
+    <section class="pane active" id="pane-ldo">
+      <div class="grid-2">
+        <div class="ctrl-box">
+          <h3>LDO 环路与电源参数</h3>
+          <div class="field">
+            <label>环路单位增益带宽 f<sub>UGF</sub> <strong id="ldoUgVal">250 kHz</strong></label>
+            <input type="range" id="ldoUg" min="30" max="1500" step="10" value="250" />
+          </div>
+          <div class="field">
+            <label>输出电容 C<sub>OUT</sub> <strong id="ldoCoutVal">10 μF</strong></label>
+            <input type="range" id="ldoCout" min="1" max="100" step="1" value="10" />
+          </div>
+          <div class="field">
+            <label>输出电容 ESR <strong id="ldoEsrVal">15 mΩ</strong></label>
+            <input type="range" id="ldoEsr" min="2" max="300" step="1" value="15" />
+          </div>
+          <div class="field">
+            <label>负载阶跃 ΔI<sub>LOAD</sub> <strong id="ldoDiVal">200 mA</strong></label>
+            <input type="range" id="ldoDi" min="20" max="800" step="10" value="200" />
+          </div>
+          <div class="field">
+            <label>输入-输出压差裕量 V<sub>IN</sub>−V<sub>OUT</sub> <strong id="ldoHeadVal">0.50 V</strong></label>
+            <input type="range" id="ldoHead" min="0.08" max="2.00" step="0.02" value="0.50" />
+          </div>
+          <div class="field">
+            <label>前馈电容 C<sub>FF</sub> (提中频 PSRR) <strong id="ldoCffVal">10 nF</strong></label>
+            <input type="range" id="ldoCff" min="0" max="100" step="2" value="10" />
+          </div>
+          <div class="presets">
+            <button class="btn primary" id="presetLdoRf">RF 低噪高 PSRR</button>
+            <button class="btn" id="presetLdoDrop">低压差饱和边沿</button>
+            <button class="btn" id="presetLdoNano">Nano-I<sub>Q</sub> 低带宽</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="kpis">
+            <div class="kpi"><div class="k">低频 PSRR (100 Hz)</div><div class="v accent" id="kpiPsrrDc">-- dB</div></div>
+            <div class="kpi"><div class="k">开关频点 PSRR (100 kHz)</div><div class="v good" id="kpiPsrr100k">-- dB</div></div>
+            <div class="kpi"><div class="k">阶跃峰值跌落 ΔV<sub>droop</sub></div><div class="v warn" id="kpiDroop">-- mV</div></div>
+            <div class="kpi"><div class="k">ESR 零点 f<sub>z,ESR</sub></div><div class="v" id="kpiFzEsr">-- kHz</div></div>
+            <div class="kpi"><div class="k">环路稳定性评估</div><div class="v" id="kpiLdoStab">--</div></div>
+          </div>
+
+          <div class="canvas-stack">
+            <div class="plot-wrap">
+              <div class="plot-title"><span>PSRR 频率响应曲线 (10 Hz – 10 MHz)</span><span>dB</span></div>
+              <canvas id="cvLdoPsrr" width="520" height="290"></canvas>
+              <div class="legend">
+                <span><i class="dot" style="background:#38bdf8"></i>含 C<sub>FF</sub> 实测 PSRR</span>
+                <span><i class="dot" style="background:#64748b"></i>无 C<sub>FF</sub> 基线</span>
+                <span><i class="dot" style="background:#fbbf24"></i>100 kHz Buck 纹波参考</span>
+              </div>
+            </div>
+            <div class="plot-wrap">
+              <div class="plot-title"><span>负载阶跃瞬态响应 ΔV<sub>OUT</sub>(t)</span><span>mV / μs</span></div>
+              <canvas id="cvLdoStep" width="520" height="290"></canvas>
+              <div class="legend">
+                <span><i class="dot" style="background:#34d399"></i>输出电压瞬态偏移 ΔV<sub>OUT</sub></span>
+                <span><i class="dot" style="background:#a78bfa"></i>负载电流阶跃包络</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="note">
+            <b>物理直觉：</b>低频 PSRR 由误差放大器增益决定，但压差 V<sub>IN</sub>−V<sub>OUT</sub> 逼近 V<sub>DO</sub>（&lt; 0.2 V）时调整管进入线性区，PSRR 骤降 25–35 dB；中频段并联前馈电容 C<sub>FF</sub> 可抬升 8–16 dB；负载阶跃瞬间由 ΔI·R<sub>ESR</sub> 与 ΔI/(2π f<sub>UGF</sub> C<sub>OUT</sub>) 共同决定跌落深度。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PANE 2: TIA ==================== -->
+    <section class="pane" id="pane-tia">
+      <div class="grid-2">
+        <div class="ctrl-box">
+          <h3>光电二极管跨阻放大器 (TIA) 参数</h3>
+          <div class="field">
+            <label>总输入电容 C<sub>S</sub> = C<sub>D</sub> + C<sub>in</sub> <strong id="tiaCsVal">25 pF</strong></label>
+            <input type="range" id="tiaCs" min="2" max="150" step="1" value="25" />
+          </div>
+          <div class="field">
+            <label>跨阻反馈电阻 R<sub>F</sub> <strong id="tiaRfVal">100 kΩ</strong></label>
+            <input type="range" id="tiaRf" min="10" max="1000" step="10" value="100" />
+          </div>
+          <div class="field">
+            <label>运放增益带宽积 f<sub>GBW</sub> <strong id="tiaGbwVal">100 MHz</strong></label>
+            <input type="range" id="tiaGbw" min="5" max="500" step="5" value="100" />
+          </div>
+          <div class="field">
+            <label>反馈补偿电容 C<sub>F</sub> <strong id="tiaCfVal">0.65 pF</strong></label>
+            <input type="range" id="tiaCf" min="0.05" max="8.00" step="0.05" value="0.65" />
+          </div>
+          <div class="presets">
+            <button class="btn primary" id="btnTiaOpt">一键设置巴特沃斯最佳 C<sub>F</sub></button>
+            <button class="btn" id="btnTiaUnder">欠补偿振荡演示</button>
+            <button class="btn" id="btnTiaOver">过补偿降速演示</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="kpis">
+            <div class="kpi"><div class="k">理论最佳 C<sub>F,opt</sub></div><div class="v accent" id="kpiCfOpt">-- pF</div></div>
+            <div class="kpi"><div class="k">闭环 −3 dB 带宽 f<sub>−3dB</sub></div><div class="v good" id="kpiTiaBw">-- MHz</div></div>
+            <div class="kpi"><div class="k">阻尼比 ζ / Q 值</div><div class="v" id="kpiTiaZeta">--</div></div>
+            <div class="kpi"><div class="k">估算相位裕度 PM</div><div class="v" id="kpiTiaPm">-- °</div></div>
+            <div class="kpi"><div class="k">电阻热噪声 i<sub>n,R</sub></div><div class="v warn" id="kpiTiaNoise">-- pA/√Hz</div></div>
+          </div>
+
+          <div class="canvas-stack">
+            <div class="plot-wrap">
+              <div class="plot-title"><span>开环增益 A<sub>OL</sub>、噪声增益 1/β 与闭环幅频</span><span>dB / Hz</span></div>
+              <canvas id="cvTiaBode" width="520" height="290"></canvas>
+              <div class="legend">
+                <span><i class="dot" style="background:#38bdf8"></i>运放开环增益 A<sub>OL</sub></span>
+                <span><i class="dot" style="background:#f87171"></i>噪声增益 1/β (dB)</span>
+                <span><i class="dot" style="background:#34d399"></i>闭环归一化响应 (偏移显示)</span>
+              </div>
+            </div>
+            <div class="plot-wrap">
+              <div class="plot-title"><span>光脉冲阶跃响应（振铃 vs 临界阻尼）</span><span>归一化幅度</span></div>
+              <canvas id="cvTiaStep" width="520" height="290"></canvas>
+              <div class="legend">
+                <span><i class="dot" style="background:#fbbf24"></i>当前 C<sub>F</sub> 阶跃响应</span>
+                <span><i class="dot" style="background:#34d399"></i>理想 ζ = 0.707 参考</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="note">
+            <b>设计核心：</b>光电二极管结电容 C<sub>D</sub> 使噪声增益 1/β 在 f<sub>p,β</sub> = 1/(2π R<sub>F</sub> C<sub>S</sub>) 处以 +20 dB/dec 抬升，若不加 C<sub>F</sub> 将与 A<sub>OL</sub> 以 40 dB/dec 闭合导致自激振铃。选取 C<sub>F</sub> ≈ √(C<sub>S</sub> / (2π R<sub>F</sub> f<sub>GBW</sub>)) 可使阻尼比 ζ ≈ 0.707、相位裕度 ≈ 65°。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PANE 3: RF PA ==================== -->
+    <section class="pane" id="pane-pa">
+      <div class="grid-2">
+        <div class="ctrl-box">
+          <h3>射频功率放大器 (PA) 导通角与回退参数</h3>
+          <div class="field">
+            <label>导通角 2θ（360°=A, 180°=B, &lt;180°=C） <strong id="paAngVal">200° (Class AB)</strong></label>
+            <input type="range" id="paAng" min="60" max="360" step="2" value="200" />
+          </div>
+          <div class="field">
+            <label>输出功率回退 OBO（相对峰值） <strong id="paOboVal">6.0 dB</strong></label>
+            <input type="range" id="paObo" min="0" max="12" step="0.5" value="6.0" />
+          </div>
+          <div class="field">
+            <label>单级功率增益 G<sub>p</sub>（用于计算 PAE） <strong id="paGainVal">14.0 dB</strong></label>
+            <input type="range" id="paGain" min="4" max="25" step="0.5" value="14.0" />
+          </div>
+          <div class="field">
+            <label>供电电压 V<sub>DD</sub> / 膝点电压比率 V<sub>knee</sub>/V<sub>DD</sub> <strong id="paKneeVal">10%</strong></label>
+            <input type="range" id="paKnee" min="0" max="25" step="1" value="10" />
+          </div>
+          <div class="presets">
+            <button class="btn" id="btnPaA">Class A (360°)</button>
+            <button class="btn primary" id="btnPaAB">Class AB (210°)</button>
+            <button class="btn" id="btnPaB">Class B (180°)</button>
+            <button class="btn" id="btnPaC">Class C (110°)</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="kpis">
+            <div class="kpi"><div class="k">满载理想漏极效率 η<sub>peak</sub></div><div class="v accent" id="kpiPaPeak">-- %</div></div>
+            <div class="kpi"><div class="k">当前回退点漏极效率 η<sub>OBO</sub></div><div class="v warn" id="kpiPaObo">-- %</div></div>
+            <div class="kpi"><div class="k">当前回退点 PAE</div><div class="v" id="kpiPaPae">-- %</div></div>
+            <div class="kpi"><div class="k">对称 Doherty 6 dB 效率</div><div class="v good" id="kpiPaDoh">-- %</div></div>
+            <div class="kpi"><div class="k">相对满功率归一化输出</div><div class="v" id="kpiPaPnorm">--</div></div>
+          </div>
+
+          <div class="canvas-stack">
+            <div class="plot-wrap">
+              <div class="plot-title"><span>单周期漏极电流 i<sub>D</sub>(ωt) 与电压 v<sub>DS</sub>(ωt) 波形</span><span>归一化</span></div>
+              <canvas id="cvPaWave" width="520" height="290"></canvas>
+              <div class="legend">
+                <span><i class="dot" style="background:#38bdf8"></i>漏极电流脉冲 i<sub>D</sub></span>
+                <span><i class="dot" style="background:#fbbf24"></i>调谐后正弦漏压 v<sub>DS</sub></span>
+                <span><i class="dot" style="background:rgba(248,113,113,0.7)"></i>交叠热耗区域 i<sub>D</sub>·v<sub>DS</sub></span>
+              </div>
+            </div>
+            <div class="plot-wrap">
+              <div class="plot-title"><span>漏极效率 η<sub>D</sub> 随输出功率回退 (OBO) 曲线</span><span>% vs dB</span></div>
+              <canvas id="cvPaEff" width="520" height="290"></canvas>
+              <div class="legend">
+                <span><i class="dot" style="background:#34d399"></i>对称 Doherty PA (6 dB 双峰)</span>
+                <span><i class="dot" style="background:#38bdf8"></i>当前导通角 PA</span>
+                <span><i class="dot" style="background:#a78bfa"></i>理想 Class E (ZVS)</span>
+                <span><i class="dot" style="background:#f87171"></i>Class A 参考</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="note">
+            <b>射频 PA 效率哲学：</b>缩小导通角 2θ 可压低漏压高企时的电流交叠损耗（Class A 50% → Class B 78.5% → Class C &gt; 85%），但高 PAPR 信号长期处于 6–10 dB 回退区；Doherty 利用 λ/4 变换线有源负载牵引在 6 dB 回退处构造第二效率高峰，再配合数字预失真 (DPD) 消除非线性。
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(function() {
+  const $ = (id) => document.getElementById(id);
+
+  // Theme toggle
+  $("themeToggle").addEventListener("click", () => {
+    document.body.classList.toggle("light");
+    renderAll();
+  });
+
+  // Tab switching
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".pane").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      $(btn.dataset.pane).classList.add("active");
+      renderAll();
+    });
+  });
+
+  function cssVar(name) {
+    return getComputedStyle(document.body).getPropertyValue(name).trim();
+  }
+
+  function setupCanvas(canvas) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(320, Math.round(rect.width || 520));
+    const h = 290;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx, w, h };
+  }
+
+  function drawGrid(ctx, pad, w, h, xTicks, yTicks, xLabels, yLabels) {
+    const plotW = w - pad.l - pad.r;
+    const plotH = h - pad.t - pad.b;
+    ctx.strokeStyle = cssVar("--grid");
+    ctx.lineWidth = 1;
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = cssVar("--muted");
+
+    for (let i = 0; i <= xTicks; i++) {
+      const x = pad.l + (plotW * i) / xTicks;
+      ctx.beginPath();
+      ctx.moveTo(x, pad.t);
+      ctx.lineTo(x, pad.t + plotH);
+      ctx.stroke();
+      if (xLabels && xLabels[i] !== undefined) {
+        ctx.textAlign = "center";
+        ctx.fillText(xLabels[i], x, h - 8);
+      }
+    }
+    for (let j = 0; j <= yTicks; j++) {
+      const y = pad.t + (plotH * j) / yTicks;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(pad.l + plotW, y);
+      ctx.stroke();
+      if (yLabels && yLabels[j] !== undefined) {
+        ctx.textAlign = "right";
+        ctx.fillText(yLabels[j], pad.l - 6, y + 4);
+      }
+    }
+    ctx.strokeStyle = cssVar("--border");
+    ctx.strokeRect(pad.l, pad.t, plotW, plotH);
+    return { plotW, plotH };
+  }
+
+  // =========================================================================
+  // 1. LDO PSRR & LOAD-STEP SIMULATOR
+  // =========================================================================
+  function calcPsrrDb(freqHz, fUgHz, cOutF, rEsr, headroomV, cFfNf) {
+    // Headroom penalty as PMOS approaches linear/dropout region (<0.25V)
+    const dropoutPen = headroomV < 0.28 ? 34 * Math.pow((0.28 - headroomV) / 0.20, 1.4) : 0;
+    const dcPsrr = Math.max(22, 82 - dropoutPen);
+    const fDom = Math.max(120, fUgHz / 350);
+    // Loop gain rolloff
+    const loopAttenDb = 20 * Math.log10(Math.hypot(1, freqHz / fDom));
+    let psrrLoop = dcPsrr - loopAttenDb;
+
+    // Feedforward capacitor mid-band boost (zero at fz, pole at 3*fz)
+    let cffBoost = 0;
+    if (cFfNf > 0) {
+      const r1 = 100e3;
+      const fz = 1 / (2 * Math.PI * r1 * (cFfNf * 1e-9));
+      const fp = fz * 3.2;
+      const num = Math.hypot(1, freqHz / fz);
+      const den = Math.hypot(1, freqHz / fp);
+      cffBoost = 20 * Math.log10(num / den);
+    }
+
+    // High-frequency capacitive divider floor with ESL=1.2nH
+    const omega = 2 * Math.PI * freqHz;
+    const xC = 1 / (omega * cOutF);
+    const xL = omega * 1.2e-9;
+    const zOut = Math.hypot(rEsr, xL - xC);
+    const rPass = headroomV < 0.25 ? 2.5 : 18.0;
+    const hfPsrr = 20 * Math.log10((rPass + zOut) / Math.max(1e-4, zOut));
+
+    // Combine loop suppression and capacitive bypass smoothly
+    const combined = 10 * Math.log10(Math.pow(10, (psrrLoop + cffBoost) / 10) + Math.pow(10, hfPsrr / 10));
+    return Math.max(6, Math.min(96, combined));
+  }
+
+  function renderLdo() {
+    const fUgK = parseFloat($("ldoUg").value);
+    const cOutU = parseFloat($("ldoCout").value);
+    const rEsrM = parseFloat($("ldoEsr").value);
+    const dImA = parseFloat($("ldoDi").value);
+    const headV = parseFloat($("ldoHead").value);
+    const cFfNf = parseFloat($("ldoCff").value);
+
+    $("ldoUgVal").textContent = fUgK >= 1000 ? (fUgK / 1000).toFixed(2) + " MHz" : fUgK + " kHz";
+    $("ldoCoutVal").textContent = cOutU + " μF";
+    $("ldoEsrVal").textContent = rEsrM + " mΩ";
+    $("ldoDiVal").textContent = dImA + " mA";
+    $("ldoHeadVal").textContent = headV.toFixed(2) + " V";
+    $("ldoCffVal").textContent = cFfNf + " nF";
+
+    const fUgHz = fUgK * 1e3;
+    const cOutF = cOutU * 1e-6;
+    const rEsr = rEsrM * 1e-3;
+    const dI = dImA * 1e-3;
+
+    const psrrDc = calcPsrrDb(100, fUgHz, cOutF, rEsr, headV, cFfNf);
+    const psrr100k = calcPsrrDb(1e5, fUgHz, cOutF, rEsr, headV, cFfNf);
+    const fzEsrK = 1 / (2 * Math.PI * rEsr * cOutF) / 1e3;
+
+    // Effective damping based on ESR zero vs UGF + CFF boost
+    const ratio = fzEsrK / fUgK;
+    let zeta = 0.58 + (cFfNf > 0 ? 0.14 : 0);
+    if (ratio > 3.5) zeta = Math.max(0.22, 0.55 - 0.08 * Math.log10(ratio));
+    else if (ratio < 0.25) zeta = 0.85;
+    if (headV < 0.18) zeta = Math.max(0.25, zeta - 0.2);
+
+    const dvCapMv = (dI / (2 * Math.PI * fUgHz * cOutF)) * 1e3;
+    const dvEsrMv = dI * rEsr * 1e3;
+    const dvPeakMv = (dvCapMv * (1 + Math.max(0, 0.7 - zeta) * 0.8) + dvEsrMv);
+
+    $("kpiPsrrDc").textContent = psrrDc.toFixed(1) + " dB";
+    $("kpiPsrr100k").textContent = psrr100k.toFixed(1) + " dB";
+    $("kpiDroop").textContent = "-" + dvPeakMv.toFixed(1) + " mV";
+    $("kpiFzEsr").textContent = fzEsrK >= 1000 ? (fzEsrK / 1000).toFixed(2) + " MHz" : fzEsrK.toFixed(1) + " kHz";
+
+    const stabEl = $("kpiLdoStab");
+    if (zeta < 0.35) {
+      stabEl.textContent = "欠阻尼振铃风险";
+      stabEl.className = "v bad";
+    } else if (headV < 0.22) {
+      stabEl.textContent = "逼近压差区";
+      stabEl.className = "v warn";
+    } else {
+      stabEl.textContent = "稳定 (PM ≥ 55°)";
+      stabEl.className = "v good";
+    }
+
+    // Plot 1: PSRR Bode
+    {
+      const { ctx, w, h } = setupCanvas($("cvLdoPsrr"));
+      const pad = { l: 44, r: 16, t: 14, b: 26 };
+      const xLabels = ["10", "100", "1k", "10k", "100k", "1M", "10M"];
+      const yLabels = ["100", "80", "60", "40", "20", "0"];
+      const { plotW, plotH } = drawGrid(ctx, pad, w, h, 6, 5, xLabels, yLabels);
+
+      const xMap = (logF) => pad.l + ((logF - 1) / 6) * plotW;
+      const yMap = (db) => pad.t + ((100 - db) / 100) * plotH;
+
+      // 100 kHz vertical reference
+      const x100k = xMap(5);
+      ctx.strokeStyle = cssVar("--warn");
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x100k, pad.t);
+      ctx.lineTo(x100k, pad.t + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Baseline without Cff
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 240; i++) {
+        const logF = 1 + (6 * i) / 240;
+        const db = calcPsrrDb(Math.pow(10, logF), fUgHz, cOutF, rEsr, headV, 0);
+        const x = xMap(logF), y = yMap(db);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Active PSRR with Cff
+      ctx.strokeStyle = cssVar("--accent");
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 240; i++) {
+        const logF = 1 + (6 * i) / 240;
+        const db = calcPsrrDb(Math.pow(10, logF), fUgHz, cOutF, rEsr, headV, cFfNf);
+        const x = xMap(logF), y = yMap(db);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Plot 2: Load-Step Transient
+    {
+      const { ctx, w, h } = setupCanvas($("cvLdoStep"));
+      const pad = { l: 48, r: 16, t: 14, b: 26 };
+      const tMaxUs = Math.max(20, Math.min(200, Math.round(12000 / fUgK)));
+      const yMaxMv = Math.max(40, Math.ceil(dvPeakMv * 1.45 / 20) * 20);
+      const xLabels = ["0", (tMaxUs * 0.25).toFixed(0), (tMaxUs * 0.5).toFixed(0), (tMaxUs * 0.75).toFixed(0), tMaxUs + "μs"];
+      const yLabels = ["+" + (yMaxMv * 0.5).toFixed(0), "0", "-" + (yMaxMv * 0.5).toFixed(0), "-" + yMaxMv.toFixed(0)];
+      const { plotW, plotH } = drawGrid(ctx, pad, w, h, 4, 3, xLabels, yLabels);
+
+      const xMap = (t) => pad.l + (t / tMaxUs) * plotW;
+      const yMap = (mv) => pad.t + ((yMaxMv * 0.5 - mv) / (yMaxMv * 1.5)) * plotH;
+
+      // Step load envelope (dashed)
+      const tStep = tMaxUs * 0.15;
+      ctx.strokeStyle = cssVar("--accent-2");
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xMap(0), yMap(-yMaxMv * 0.88));
+      ctx.lineTo(xMap(tStep), yMap(-yMaxMv * 0.88));
+      ctx.lineTo(xMap(tStep + 0.3), yMap(yMaxMv * 0.35));
+      ctx.lineTo(xMap(tMaxUs), yMap(yMaxMv * 0.35));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Zero line
+      ctx.strokeStyle = cssVar("--muted");
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, yMap(0));
+      ctx.lineTo(pad.l + plotW, yMap(0));
+      ctx.stroke();
+
+      // Vout(t) damped impulse response
+      const wn = 2 * Math.PI * fUgHz * 1e-6; // rad/us
+      const wd = wn * Math.sqrt(Math.max(0.05, 1 - zeta * zeta));
+      ctx.strokeStyle = cssVar("--good");
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 300; i++) {
+        const t = (tMaxUs * i) / 300;
+        let dv = 0;
+        if (t >= tStep) {
+          const dt = t - tStep;
+          const env = Math.exp(-zeta * wn * dt);
+          const capDrop = dvCapMv * 1.85 * env * Math.sin(wd * dt) / Math.sqrt(Math.max(0.08, 1 - zeta * zeta));
+          const esrDrop = dvEsrMv * Math.exp(-wn * dt * 1.2);
+          dv = -(capDrop + esrDrop);
+        }
+        const x = xMap(t), y = yMap(dv);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  ["ldoUg", "ldoCout", "ldoEsr", "ldoDi", "ldoHead", "ldoCff"].forEach((id) =>
+    $(id).addEventListener("input", renderLdo)
+  );
+  $("presetLdoRf").addEventListener("click", () => {
+    $("ldoUg").value = 500; $("ldoCout").value = 22; $("ldoEsr").value = 10;
+    $("ldoDi").value = 150; $("ldoHead").value = 0.60; $("ldoCff").value = 22;
+    renderLdo();
+  });
+  $("presetLdoDrop").addEventListener("click", () => {
+    $("ldoUg").value = 180; $("ldoCout").value = 10; $("ldoEsr").value = 20;
+    $("ldoDi").value = 250; $("ldoHead").value = 0.12; $("ldoCff").value = 0;
+    renderLdo();
+  });
+  $("presetLdoNano").addEventListener("click", () => {
+    $("ldoUg").value = 40; $("ldoCout").value = 47; $("ldoEsr").value = 80;
+    $("ldoDi").value = 100; $("ldoHead").value = 0.50; $("ldoCff").value = 10;
+    renderLdo();
+  });
+
+  // =========================================================================
+  // 2. PHOTODIODE TIA COMPENSATION & STABILITY VISUALIZER
+  // =========================================================================
+  function calcTiaOptCfPf(csPf, rfK, gbwM) {
+    const cs = csPf * 1e-12;
+    const rf = rfK * 1e3;
+    const gbw = gbwM * 1e6;
+    return Math.sqrt(cs / (2 * Math.PI * rf * gbw)) * 1e12;
+  }
+
+  function renderTia() {
+    const csPf = parseFloat($("tiaCs").value);
+    const rfK = parseFloat($("tiaRf").value);
+    const gbwM = parseFloat($("tiaGbw").value);
+    const cfPf = parseFloat($("tiaCf").value);
+
+    $("tiaCsVal").textContent = csPf + " pF";
+    $("tiaRfVal").textContent = rfK >= 1000 ? (rfK / 1000).toFixed(2) + " MΩ" : rfK + " kΩ";
+    $("tiaGbwVal").textContent = gbwM + " MHz";
+    $("tiaCfVal").textContent = cfPf.toFixed(2) + " pF";
+
+    const cs = csPf * 1e-12;
+    const rf = rfK * 1e3;
+    const gbw = gbwM * 1e6;
+    const cf = cfPf * 1e-12;
+
+    const cfOptPf = calcTiaOptCfPf(csPf, rfK, gbwM);
+    const f0 = Math.sqrt(gbw / (2 * Math.PI * rf * (cs + cf)));
+    const zeta = 0.5 * Math.sqrt(2 * Math.PI * rf * gbw / (cs + cf)) * (cf + 1 / (2 * Math.PI * rf * gbw));
+    const qVal = 1 / (2 * Math.max(0.05, zeta));
+    // Approximate phase margin from damping ratio
+    const pmDeg = Math.min(89, Math.max(5, Math.atan(2 * zeta / Math.sqrt(Math.sqrt(1 + 4 * Math.pow(zeta, 4)) - 2 * zeta * zeta)) * 180 / Math.PI));
+    const f3db = f0 * Math.sqrt(Math.max(0.15, (1 - 2 * zeta * zeta) + Math.sqrt(Math.pow(1 - 2 * zeta * zeta, 2) + 1)));
+    const inR = Math.sqrt(1.656e-20 / rf) * 1e12; // pA/sqrt(Hz)
+
+    $("kpiCfOpt").textContent = cfOptPf.toFixed(2) + " pF";
+    $("kpiTiaBw").textContent = f3db >= 1e6 ? (f3db / 1e6).toFixed(2) + " MHz" : (f3db / 1e3).toFixed(1) + " kHz";
+    $("kpiTiaZeta").textContent = zeta.toFixed(2) + " / Q=" + qVal.toFixed(2);
+    const pmEl = $("kpiTiaPm");
+    pmEl.textContent = pmDeg.toFixed(1) + " °";
+    pmEl.className = "v " + (pmDeg < 35 ? "bad" : pmDeg < 52 ? "warn" : "good");
+    $("kpiTiaNoise").textContent = inR.toFixed(2) + " pA/√Hz";
+
+    // Plot 1: Bode (100 Hz to 1 GHz, logF 2 to 9)
+    {
+      const { ctx, w, h } = setupCanvas($("cvTiaBode"));
+      const pad = { l: 44, r: 16, t: 14, b: 26 };
+      const xLabels = ["100", "1k", "10k", "100k", "1M", "10M", "100M", "1G"];
+      const yLabels = ["120", "90", "60", "30", "0", "-30"];
+      const { plotW, plotH } = drawGrid(ctx, pad, w, h, 7, 5, xLabels, yLabels);
+
+      const xMap = (logF) => pad.l + ((logF - 2) / 7) * plotW;
+      const yMap = (db) => pad.t + ((120 - db) / 150) * plotH;
+
+      // A_OL(f)
+      ctx.strokeStyle = cssVar("--accent");
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 260; i++) {
+        const logF = 2 + (7 * i) / 260;
+        const f = Math.pow(10, logF);
+        const aol = 110 - 20 * Math.log10(Math.hypot(1, f / (gbw / Math.pow(10, 5.5))));
+        const x = xMap(logF), y = yMap(Math.max(-30, Math.min(120, aol)));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Noise gain 1/beta = (1 + jw Rf (Cs + Cf)) / (1 + jw Rf Cf)
+      ctx.strokeStyle = cssVar("--bad");
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 260; i++) {
+        const logF = 2 + (7 * i) / 260;
+        const omega = 2 * Math.PI * Math.pow(10, logF);
+        const ng = Math.hypot(1, omega * rf * (cs + cf)) / Math.hypot(1, omega * rf * cf);
+        const ngDb = 20 * Math.log10(ng);
+        const x = xMap(logF), y = yMap(Math.max(-30, Math.min(120, ngDb)));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Closed-loop normalized response shifted to +60 dB baseline for clarity
+      ctx.strokeStyle = cssVar("--good");
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i <= 260; i++) {
+        const logF = 2 + (7 * i) / 260;
+        const f = Math.pow(10, logF);
+        const u = f / f0;
+        const mag = 1 / Math.hypot(1 - u * u, 2 * zeta * u);
+        const db = 60 + 20 * Math.log10(mag);
+        const x = xMap(logF), y = yMap(Math.max(-30, Math.min(120, db)));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Plot 2: Normalized Step Response
+    {
+      const { ctx, w, h } = setupCanvas($("cvTiaStep"));
+      const pad = { l: 42, r: 16, t: 14, b: 26 };
+      const tMax = 14 / (2 * Math.PI * f0); // seconds
+      const tMaxUs = tMax * 1e6;
+      const xLabels = ["0", (tMaxUs * 0.25).toFixed(2), (tMaxUs * 0.5).toFixed(2), (tMaxUs * 0.75).toFixed(2), tMaxUs.toFixed(2) + "μs"];
+      const yLabels = ["1.6", "1.2", "0.8", "0.4", "0.0"];
+      const { plotW, plotH } = drawGrid(ctx, pad, w, h, 4, 4, xLabels, yLabels);
+
+      const xMap = (tau) => pad.l + (tau / 14) * plotW;
+      const yMap = (val) => pad.t + ((1.6 - val) / 1.6) * plotH;
+
+      function stepVal(z, tau) {
+        if (tau <= 0) return 0;
+        if (z < 0.999) {
+          const sq = Math.sqrt(1 - z * z);
+          const phi = Math.acos(z);
+          return 1 - (Math.exp(-z * tau) / sq) * Math.sin(sq * tau + phi);
+        } else if (z > 1.001) {
+          const sq = Math.sqrt(z * z - 1);
+          const r1 = z - sq, r2 = z + sq;
+          return 1 - (r2 * Math.exp(-r1 * tau) - r1 * Math.exp(-r2 * tau)) / (2 * sq);
+        }
+        return 1 - Math.exp(-tau) * (1 + tau);
+      }
+
+      // Ideal Butterworth reference (zeta = 0.707)
+      ctx.strokeStyle = cssVar("--good");
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (let i = 0; i <= 260; i++) {
+        const tau = (14 * i) / 260;
+        const x = xMap(tau), y = yMap(stepVal(0.707, tau));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Actual step response
+      ctx.strokeStyle = cssVar("--warn");
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 260; i++) {
+        const tau = (14 * i) / 260;
+        const val = Math.max(0, Math.min(1.58, stepVal(zeta, tau)));
+        const x = xMap(tau), y = yMap(val);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  ["tiaCs", "tiaRf", "tiaGbw", "tiaCf"].forEach((id) =>
+    $(id).addEventListener("input", renderTia)
+  );
+  $("btnTiaOpt").addEventListener("click", () => {
+    const opt = calcTiaOptCfPf(parseFloat($("tiaCs").value), parseFloat($("tiaRf").value), parseFloat($("tiaGbw").value));
+    $("tiaCf").value = Math.min(8, Math.max(0.05, Math.round(opt * 20) / 20)).toFixed(2);
+    renderTia();
+  });
+  $("btnTiaUnder").addEventListener("click", () => {
+    $("tiaCf").value = "0.10";
+    renderTia();
+  });
+  $("btnTiaOver").addEventListener("click", () => {
+    $("tiaCf").value = "3.50";
+    renderTia();
+  });
+
+  // =========================================================================
+  // 3. RF PA CONDUCTION ANGLE EFFICIENCY & DOHERTY BACK-OFF
+  // =========================================================================
+  function calcConductionEff(angleDeg, kneeFrac) {
+    // 2*theta = angleDeg => alpha = angleDeg * pi / 180
+    const alpha = (angleDeg * Math.PI) / 180;
+    const half = alpha / 2;
+    let etaIdeal;
+    if (angleDeg >= 359) {
+      etaIdeal = 0.5;
+    } else {
+      const num = alpha - Math.sin(alpha);
+      const den = 4 * (Math.sin(half) - half * Math.cos(half));
+      etaIdeal = Math.min(0.98, num / Math.max(1e-6, den));
+    }
+    return etaIdeal * (1 - kneeFrac);
+  }
+
+  function calcOboEff(angleDeg, oboDb, kneeFrac) {
+    const etaPeak = calcConductionEff(angleDeg, kneeFrac);
+    const linBackoff = Math.pow(10, -oboDb / 10); // Pout / Pmax
+    if (angleDeg >= 350) {
+      // Class A: DC power constant => eta scales linearly with Pout
+      return etaPeak * linBackoff;
+    } else if (angleDeg <= 190) {
+      // Class B/C: DC current scales with sqrt(Pout) => eta scales with sqrt(Pout/Pmax)
+      return etaPeak * Math.sqrt(linBackoff);
+    } else {
+      // Class AB interpolation between A and B
+      const wB = (360 - angleDeg) / 180;
+      const effA = etaPeak * linBackoff;
+      const effB = etaPeak * Math.sqrt(linBackoff);
+      return effA * (1 - wB) + effB * wB;
+    }
+  }
+
+  function calcDohertyEff(oboDb, kneeFrac) {
+    // Ideal symmetric Doherty (Class B Carrier + Class C Peaking, 6 dB OBO transition)
+    const etaMax = (Math.PI / 4) * (1 - kneeFrac);
+    const v = Math.pow(10, -oboDb / 20); // normalized output voltage 0..1
+    if (v <= 0.5) {
+      // Below 6 dB OBO: Carrier only, seeing 2*RL, hits etaMax at v=0.5
+      return etaMax * (v / 0.5);
+    }
+    // Between 6 dB OBO (v=0.5) and peak (v=1.0): classic Doherty dip & peak
+    return etaMax * (v * v) / (1.5 * v - 0.5);
+  }
+
+  function renderPa() {
+    const ang = parseFloat($("paAng").value);
+    const obo = parseFloat($("paObo").value);
+    const gainDb = parseFloat($("paGain").value);
+    const kneePct = parseFloat($("paKnee").value);
+    const kneeFrac = kneePct / 100;
+
+    let clsName = "Class AB";
+    if (ang >= 358) clsName = "Class A";
+    else if (ang >= 178 && ang <= 182) clsName = "Class B";
+    else if (ang < 178) clsName = "Class C";
+
+    $("paAngVal").textContent = ang + "° (" + clsName + ")";
+    $("paOboVal").textContent = obo.toFixed(1) + " dB";
+    $("paGainVal").textContent = gainDb.toFixed(1) + " dB";
+    $("paKneeVal").textContent = kneePct + "%";
+
+    const etaPeak = calcConductionEff(ang, kneeFrac);
+    const etaObo = calcOboEff(ang, obo, kneeFrac);
+    const gainLin = Math.pow(10, gainDb / 10);
+    const paeObo = Math.max(0, etaObo * (1 - 1 / gainLin));
+    const doh6 = calcDohertyEff(6.0, kneeFrac);
+    const pNorm = Math.pow(10, -obo / 10);
+
+    $("kpiPaPeak").textContent = (etaPeak * 100).toFixed(1) + " %";
+    $("kpiPaObo").textContent = (etaObo * 100).toFixed(1) + " %";
+    $("kpiPaPae").textContent = (paeObo * 100).toFixed(1) + " %";
+    $("kpiPaDoh").textContent = (doh6 * 100).toFixed(1) + " %";
+    $("kpiPaPnorm").textContent = (pNorm * 100).toFixed(1) + " % Pmax";
+
+    // Plot 1: Drain Current & Voltage Waveforms over 1 RF cycle
+    {
+      const { ctx, w, h } = setupCanvas($("cvPaWave"));
+      const pad = { l: 40, r: 16, t: 14, b: 26 };
+      const xLabels = ["0°", "90°", "180°", "270°", "360°"];
+      const yLabels = ["2.0", "1.5", "1.0", "0.5", "0.0"];
+      const { plotW, plotH } = drawGrid(ctx, pad, w, h, 4, 4, xLabels, yLabels);
+
+      const xMap = (deg) => pad.l + (deg / 360) * plotW;
+      const yMap = (v) => pad.t + ((2.0 - v) / 2.0) * plotH;
+      const halfRad = (ang * Math.PI) / 360;
+      const cosHalf = Math.cos(halfRad);
+      const vAmp = Math.pow(10, -obo / 20) * (1 - kneeFrac);
+
+      // Overlap dissipation shading iD * vDS
+      ctx.fillStyle = "rgba(248, 113, 113, 0.22)";
+      ctx.beginPath();
+      ctx.moveTo(xMap(0), yMap(0));
+      for (let i = 0; i <= 240; i++) {
+        const deg = (360 * i) / 240;
+        const rad = ((deg - 180) * Math.PI) / 180;
+        const rawI = Math.cos(rad) - cosHalf;
+        const iD = ang >= 359 ? 0.5 * (1 + Math.cos(rad)) : Math.max(0, rawI / Math.max(0.05, 1 - cosHalf));
+        const vDS = 1 - vAmp * Math.cos(rad);
+        const pLoss = Math.min(2.0, iD * vDS * 0.9);
+        ctx.lineTo(xMap(deg), yMap(pLoss));
+      }
+      ctx.lineTo(xMap(360), yMap(0));
+      ctx.closePath();
+      ctx.fill();
+
+      // Drain Voltage vDS
+      ctx.strokeStyle = cssVar("--warn");
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 240; i++) {
+        const deg = (360 * i) / 240;
+        const rad = ((deg - 180) * Math.PI) / 180;
+        const vDS = 1 - vAmp * Math.cos(rad);
+        const x = xMap(deg), y = yMap(vDS);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Drain Current iD
+      ctx.strokeStyle = cssVar("--accent");
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 240; i++) {
+        const deg = (360 * i) / 240;
+        const rad = ((deg - 180) * Math.PI) / 180;
+        const rawI = Math.cos(rad) - cosHalf;
+        const iD = ang >= 359 ? 0.5 * (1 + Math.cos(rad)) : Math.max(0, rawI / Math.max(0.05, 1 - cosHalf));
+        const x = xMap(deg), y = yMap(iD * 1.45);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Plot 2: Efficiency vs OBO (12 dB back-off to 0 dB peak)
+    {
+      const { ctx, w, h } = setupCanvas($("cvPaEff"));
+      const pad = { l: 42, r: 16, t: 14, b: 26 };
+      const xLabels = ["-12dB", "-9dB", "-6dB", "-3dB", "0dB(Peak)"];
+      const yLabels = ["100%", "75%", "50%", "25%", "0%"];
+      const { plotW, plotH } = drawGrid(ctx, pad, w, h, 4, 4, xLabels, yLabels);
+
+      const xMap = (oboVal) => pad.l + ((12 - oboVal) / 12) * plotW;
+      const yMap = (pct) => pad.t + ((100 - pct) / 100) * plotH;
+
+      // Current OBO vertical marker
+      const xCur = xMap(obo);
+      ctx.strokeStyle = cssVar("--warn");
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xCur, pad.t);
+      ctx.lineTo(xCur, pad.t + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      function drawCurve(fn, color, lw) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        for (let i = 0; i <= 180; i++) {
+          const o = 12 - (12 * i) / 180;
+          const pct = Math.min(100, fn(o) * 100);
+          const x = xMap(o), y = yMap(pct);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      drawCurve((o) => calcOboEff(360, o, kneeFrac), cssVar("--bad"), 1.6);
+      drawCurve((o) => 0.94 * (1 - kneeFrac) * Math.pow(10, -o / 24), cssVar("--accent-2"), 1.8);
+      drawCurve((o) => calcDohertyEff(o, kneeFrac), cssVar("--good"), 2.6);
+      drawCurve((o) => calcOboEff(ang, o, kneeFrac), cssVar("--accent"), 2.6);
+
+      // Highlight active point
+      ctx.fillStyle = cssVar("--accent");
+      ctx.beginPath();
+      ctx.arc(xCur, yMap(etaObo * 100), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ["paAng", "paObo", "paGain", "paKnee"].forEach((id) =>
+    $(id).addEventListener("input", renderPa)
+  );
+  $("btnPaA").addEventListener("click", () => { $("paAng").value = 360; renderPa(); });
+  $("btnPaAB").addEventListener("click", () => { $("paAng").value = 210; renderPa(); });
+  $("btnPaB").addEventListener("click", () => { $("paAng").value = 180; renderPa(); });
+  $("btnPaC").addEventListener("click", () => { $("paAng").value = 110; renderPa(); });
+
+  function renderAll() {
+    renderLdo();
+    renderTia();
+    renderPa();
+  }
+
+  window.addEventListener("resize", renderAll);
+  renderAll();
+})();
+</script>
+</body>
+</html>

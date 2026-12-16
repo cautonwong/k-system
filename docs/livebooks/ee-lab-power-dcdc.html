@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>开关电源 DC-DC、斜坡补偿与环路补偿实验室 · K-System Livebook</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8; --acc:#f59e0b; --cyan:#22d3ee; --green:#34d399; --red:#f87171; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1120px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(245,158,11,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .tab { padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:330px 1fr; gap:16px; }
+  @media(max-width:840px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .ctrl select { width:100%; background:#0f172a; color:#f8fafc; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:14.5px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .kpi-v.ok { color:var(--green); }
+  .kpi-v.bad { color:var(--red); }
+  canvas { width:100%; height:320px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .note { font-size:12px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:#94a3b8; margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>开关电源 DC-DC、斜坡补偿与环路补偿实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Erickson Ch.2–18 + Basso Ch.1–3 + Ibrahim Ch.9–10 · 覆盖节点 401–414</div>
+    </div>
+    <span class="badge">电力电子与开关变换控制 · Livebook</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0)">1. Buck/Boost CCM–DCM 电感波形与伏秒平衡</button>
+    <button class="tab" onclick="switchTab(1)">2. 峰值电流模式次谐波振荡与斜坡补偿</button>
+    <button class="tab" onclick="switchTab(2)">3. Type II / Type III 开关电源 Bode 环路补偿</button>
+  </div>
+
+  <!-- TAB 1: Buck / Boost CCM-DCM -->
+  <div id="p0" class="panel active">
+    <div class="card">
+      <div class="ctrl">
+        <label>变换器拓扑</label>
+        <select id="t1Topo">
+          <option value="buck">Buck 降压变换器 (V_o = D · V_in)</option>
+          <option value="boost">Boost 升压变换器 (V_o = V_in / (1 − D))</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>输入电压 V_in (V) <b id="v1Vin">24</b></label><input id="s1Vin" type="range" min="6" max="48" step="1" value="24"></div>
+      <div class="ctrl"><label>占空比 D <b id="v1D">0.45</b></label><input id="s1D" type="range" min="0.10" max="0.80" step="0.01" value="0.45"></div>
+      <div class="ctrl"><label>功率电感 L (μH) <b id="v1L">22</b></label><input id="s1L" type="range" min="4" max="100" step="2" value="22"></div>
+      <div class="ctrl"><label>开关频率 f_sw (kHz) <b id="v1F">100</b></label><input id="s1F" type="range" min="40" max="300" step="10" value="100"></div>
+      <div class="ctrl"><label>负载电阻 R_load (Ω) <b id="v1R">8.0</b></label><input id="s1R" type="range" min="2" max="60" step="0.5" value="8"></div>
+      <div class="note">
+        <b>伏秒平衡与 CCM/DCM 边界：</b>稳态下电感单周期电压积分为零。当负载电阻增大或电感减小时，电感电流谷值触零进入断续导通模式 (DCM)，此时升压/降压变比 M(D, K) 随负载显著抬升。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">工作模式</div><div class="kpi-v" id="k1Mode">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">输出电压 V_o</div><div class="kpi-v" id="k1Vo">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">电感峰值 / 谷值</div><div class="kpi-v" id="k1Ipk">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">临界电感 L_crit</div><div class="kpi-v" id="k1Lcrit">—</div></div>
+      </div>
+      <canvas id="cv1" width="700" height="320"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#22d3ee"></span>电感电流 i_L(t) (A)</span>
+        <span><span class="dot" style="background:#34d399"></span>平均电感电流 I_L,avg</span>
+        <span><span class="dot" style="background:#f59e0b"></span>导通期 D·T_s</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: Peak Current Mode & Slope Compensation -->
+  <div id="p1" class="panel">
+    <div class="card">
+      <div class="ctrl"><label>占空比 D (临界 0.50) <b id="v2D">0.65</b></label><input id="s2D" type="range" min="0.20" max="0.85" step="0.01" value="0.65"></div>
+      <div class="ctrl"><label>斜坡补偿比 m_a / m_2 <b id="v2Ma">0.20</b></label><input id="s2Ma" type="range" min="0.00" max="1.20" step="0.02" value="0.20"></div>
+      <div class="ctrl"><label>初始扰动 Δi_0 (A) <b id="v2Pert">0.35</b></label><input id="s2Pert" type="range" min="0.05" max="0.60" step="0.05" value="0.35"></div>
+      <div class="note">
+        <b>次谐波振荡判据：</b>逐周期扰动递推关系 Δi[n+1] = α · Δi[n]，其中特征根 α = −(m<sub>2</sub> − m<sub>a</sub>)/(m<sub>1</sub> + m<sub>a</sub>) 且 m<sub>2</sub>/m<sub>1</sub> = D/(1−D)。<br/>
+        • 无补偿 (m<sub>a</sub>=0) 且 D &gt; 0.5 时 |α| &gt; 1，次谐波发散。<br/>
+        • 取 <b>m<sub>a</sub> &gt; 0.5 m<sub>2</sub></b> 保证全占空比稳定；取 <b>m<sub>a</sub> = m<sub>2</sub></b> 实现单周期无差拍 (Dead-Beat) 消除扰动！
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">离散特征根 α</div><div class="kpi-v" id="k2Alpha">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">模长 |α|</div><div class="kpi-v" id="k2Mag">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">内环稳定性</div><div class="kpi-v" id="k2State">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">最低稳定比 m_a/m_2</div><div class="kpi-v" id="k2Min">—</div></div>
+      </div>
+      <canvas id="cv2" width="700" height="320"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#64748b"></span>标称稳态波形 i_L0(t)</span>
+        <span><span class="dot" style="background:#f87171"></span>扰动后波形 i_L(t)（失稳红 / 稳定青）</span>
+        <span><span class="dot" style="background:#f59e0b"></span>斜坡补偿峰值包络 I_c − m_a·t</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Type II / Type III Bode Loop Compensation -->
+  <div id="p2" class="panel">
+    <div class="card">
+      <div class="ctrl">
+        <label>补偿器结构</label>
+        <select id="t3Type">
+          <option value="type2">Type II 补偿器（1 积分 + 1 零点 + 1 极点，最大相角提升 90°）</option>
+          <option value="type3" selected>Type III 补偿器（1 积分 + 2 零点 + 2 极点，最大相角提升 180°）</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>补偿器积分增益 f_i (kHz) <b id="v3Fi">2.5</b></label><input id="s3Fi" type="range" min="0.2" max="15" step="0.1" value="2.5"></div>
+      <div class="ctrl"><label>补偿零点 f_z (kHz) <b id="v3Fz">1.2</b></label><input id="s3Fz" type="range" min="0.2" max="10" step="0.1" value="1.2"></div>
+      <div class="ctrl"><label>补偿高频极点 f_p (kHz) <b id="v3Fp">35</b></label><input id="s3Fp" type="range" min="8" max="100" step="1" value="35"></div>
+      <div class="ctrl"><label>数字/采样延迟 T_d (μs) <b id="v3Td">2.0</b></label><input id="s3Td" type="range" min="0" max="15" step="0.5" value="2.0"></div>
+      <div class="note">
+        <b>电压模式 Buck 功率级：</b>f<sub>LC</sub> = 1.5 kHz (Q = 4.5)，ESR 零点 f<sub>esr</sub> = 25 kHz，V<sub>in</sub>/V<sub>ramp</sub> = 12 (21.6 dB)。<br/>
+        观察 LC 双极点在 1.5 kHz 处的 −180° 相位骤降：Type III 借由双零点将穿越频率处的相角裕度抬升至 50°–65°；增大数字延迟 T<sub>d</sub> 将迅速吞噬高频相角裕度。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">穿越频率 f_c</div><div class="kpi-v" id="k3Fc">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">相角裕度 PM</div><div class="kpi-v" id="k3Pm">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">幅值裕度 GM</div><div class="kpi-v" id="k3Gm">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">环路评估</div><div class="kpi-v" id="k3Ok">—</div></div>
+      </div>
+      <canvas id="cv3" width="700" height="320"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#22d3ee"></span>开环环路增益 |T(jf)| (dB，左轴)</span>
+        <span><span class="dot" style="background:#f59e0b"></span>开环相位 ∠T(jf) (deg，右轴)</span>
+        <span><span class="dot" style="background:#64748b"></span>未补偿功率级 |G_vd(jf)|</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function switchTab(idx){
+  document.querySelectorAll('.tab').forEach((b,i)=>b.classList.toggle('active',i===idx));
+  document.querySelectorAll('.panel').forEach((p,i)=>p.classList.toggle('active',i===idx));
+  if(idx===0) drawTab1();
+  if(idx===1) drawTab2();
+  if(idx===2) drawTab3();
+}
+
+// ==================== TAB 1: Buck/Boost CCM-DCM ====================
+["t1Topo","s1Vin","s1D","s1L","s1F","s1R"].forEach(id=>document.getElementById(id).addEventListener("input",drawTab1));
+function drawTab1(){
+  const topo = t1Topo.value;
+  const Vin = +s1Vin.value, D = +s1D.value, L_uH = +s1L.value, f_kHz = +s1F.value, R = +s1R.value;
+  v1Vin.textContent = Vin; v1D.textContent = D.toFixed(2); v1L.textContent = L_uH; v1F.textContent = f_kHz; v1R.textContent = R.toFixed(1);
+  const L = L_uH * 1e-6, fs = f_kHz * 1e3, Ts = 1/fs;
+  const K = 2 * L / (R * Ts);
+  let Kcrit, isDCM, Vo, Iavg, Ipk, Ival, D2, Lcrit_uH;
+  if(topo === "buck"){
+    Kcrit = 1 - D;
+    Lcrit_uH = (1 - D) * R / (2 * fs) * 1e6;
+    isDCM = K < Kcrit;
+    if(!isDCM){
+      Vo = D * Vin;
+      Iavg = Vo / R;
+      const dI = (Vin - Vo) * D * Ts / L;
+      Ipk = Iavg + dI/2;
+      Ival = Iavg - dI/2;
+      D2 = 1 - D;
+    } else {
+      const M = 2 / (1 + Math.sqrt(1 + 4 * K / (D * D)));
+      Vo = M * Vin;
+      Ipk = (Vin - Vo) * D * Ts / L;
+      Ival = 0;
+      D2 = D * (Vin - Vo) / Math.max(Vo, 1e-6);
+      Iavg = 0.5 * Ipk * (D + D2);
+    }
+  } else {
+    Kcrit = D * (1 - D) * (1 - D);
+    Lcrit_uH = Kcrit * R / (2 * fs) * 1e6;
+    isDCM = K < Kcrit;
+    if(!isDCM){
+      Vo = Vin / (1 - D);
+      Iavg = (Vo / R) / (1 - D);
+      const dI = Vin * D * Ts / L;
+      Ipk = Iavg + dI/2;
+      Ival = Iavg - dI/2;
+      D2 = 1 - D;
+    } else {
+      const M = (1 + Math.sqrt(1 + 4 * D * D / K)) / 2;
+      Vo = M * Vin;
+      Ipk = Vin * D * Ts / L;
+      Ival = 0;
+      D2 = D * Vin / Math.max(Vo - Vin, 1e-6);
+      Iavg = 0.5 * Ipk * (D + D2);
+    }
+  }
+  k1Mode.textContent = isDCM ? "DCM (断续)" : "CCM (连续)";
+  k1Mode.className = "kpi-v " + (isDCM ? "" : "ok");
+  k1Vo.textContent = Vo.toFixed(2) + " V";
+  k1Ipk.textContent = Ipk.toFixed(2) + " / " + Ival.toFixed(2) + " A";
+  k1Lcrit.textContent = Lcrit_uH.toFixed(1) + " μH";
+
+  const cv = cv1, ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  const padL=48, padR=18, padT=26, padB=32, pw=W-padL-padR, ph=H-padT-padB;
+  const ymax = Math.max(Ipk * 1.25, 1.0);
+  const mapX = cyc => padL + (cyc / 3.0) * pw;
+  const mapY = val => padT + ph - (val / ymax) * ph;
+
+  // Grid & ON shading
+  for(let c=0;c<3;c++){
+    ctx.fillStyle = "rgba(245,158,11,0.08)";
+    ctx.fillRect(mapX(c), padT, mapX(c+D)-mapX(c), ph);
+  }
+  ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1;
+  for(let i=0;i<=4;i++){
+    const y = padT + (i/4)*ph;
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(W-padR,y); ctx.stroke();
+    ctx.fillStyle="#64748b"; ctx.font="11px monospace";
+    ctx.fillText((ymax*(1-i/4)).toFixed(1)+"A", 4, y+4);
+  }
+  // Average current line
+  ctx.strokeStyle = "#34d399"; ctx.setLineDash([5,4]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(padL, mapY(Iavg)); ctx.lineTo(W-padR, mapY(Iavg)); ctx.stroke();
+  ctx.setLineDash([]);
+  // Waveform over 3 cycles
+  ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 2.6; ctx.beginPath();
+  for(let c=0;c<3;c++){
+    const x0 = mapX(c), x1 = mapX(c+D), x2 = mapX(Math.min(c+D+D2, c+1)), x3 = mapX(c+1);
+    if(c===0) ctx.moveTo(x0, mapY(Ival)); else ctx.lineTo(x0, mapY(Ival));
+    ctx.lineTo(x1, mapY(Ipk));
+    ctx.lineTo(x2, mapY(Ival));
+    if(isDCM) ctx.lineTo(x3, mapY(0));
+  }
+  ctx.stroke();
+  ctx.fillStyle="#94a3b8"; ctx.font="12px monospace";
+  ctx.fillText(`3 个开关周期电感电流 i_L(t) · K = ${K.toFixed(3)}, K_crit = ${Kcrit.toFixed(3)}`, padL+6, 17);
+}
+
+// ==================== TAB 2: Peak Current Mode & Slope Compensation ====================
+["s2D","s2Ma","s2Pert"].forEach(id=>document.getElementById(id).addEventListener("input",drawTab2));
+function drawTab2(){
+  const D = +s2D.value, maRatio = +s2Ma.value, pert0 = +s2Pert.value;
+  v2D.textContent = D.toFixed(2); v2Ma.textContent = maRatio.toFixed(2); v2Pert.textContent = pert0.toFixed(2);
+  const m1 = 1.0, m2 = D / (1 - D), ma = maRatio * m2;
+  const alpha = -(m2 - ma) / (m1 + ma);
+  const mag = Math.abs(alpha);
+  const stable = mag < 1.0;
+  const minRatio = Math.max(0, (D - 0.5) / D);
+
+  k2Alpha.textContent = (alpha>=0?"+":"") + alpha.toFixed(3);
+  k2Mag.textContent = mag.toFixed(3);
+  k2Mag.className = "kpi-v " + (stable ? "ok" : "bad");
+  k2State.textContent = stable ? (mag < 0.08 ? "无差拍稳定!" : "稳定收敛") : "次谐波振荡!";
+  k2State.className = "kpi-v " + (stable ? "ok" : "bad");
+  k2Min.textContent = minRatio.toFixed(2);
+
+  const cv = cv2, ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  const padL=44, padR=18, padT=26, padB=28, pw=W-padL-padR, ph=H-padT-padB;
+  const Ncyc = 6;
+  const iVal0 = 1.0, iPk0 = iVal0 + m1 * D;
+  const Ic = iPk0 + ma * D;
+  const ymax = Math.max(Ic + 0.5, iPk0 + 1.2);
+  const mapX = t => padL + (t / Ncyc) * pw;
+  const mapY = v => padT + ph - (Math.max(0, Math.min(ymax, v)) / ymax) * ph;
+
+  // Grid
+  ctx.strokeStyle="#1e293b"; ctx.lineWidth=1;
+  for(let c=0;c<=Ncyc;c++){
+    const x = mapX(c);
+    ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+ph); ctx.stroke();
+    ctx.fillStyle="#64748b"; ctx.font="11px monospace"; ctx.fillText(c+"Ts", x-8, H-8);
+  }
+  // Compensation ramp envelope Ic - ma*(t mod 1)
+  ctx.strokeStyle = "rgba(245,158,11,0.75)"; ctx.setLineDash([4,4]); ctx.lineWidth = 1.5;
+  for(let c=0;c<Ncyc;c++){
+    ctx.beginPath();
+    ctx.moveTo(mapX(c), mapY(Ic));
+    ctx.lineTo(mapX(c+1), mapY(Math.max(0, Ic - ma)));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // Nominal waveform
+  ctx.strokeStyle = "#64748b"; ctx.lineWidth = 1.8; ctx.beginPath();
+  for(let c=0;c<Ncyc;c++){
+    if(c===0) ctx.moveTo(mapX(c), mapY(iVal0)); else ctx.lineTo(mapX(c), mapY(iVal0));
+    ctx.lineTo(mapX(c+D), mapY(iPk0));
+    ctx.lineTo(mapX(c+1), mapY(iVal0));
+  }
+  ctx.stroke();
+  // Perturbed waveform exact cycle-by-cycle
+  ctx.strokeStyle = stable ? "#22d3ee" : "#f87171"; ctx.lineWidth = 2.6; ctx.beginPath();
+  let curI = iVal0 + pert0;
+  ctx.moveTo(mapX(0), mapY(curI));
+  for(let c=0;c<Ncyc;c++){
+    // Hit Ic - ma*ton = curI + m1*ton => ton = (Ic - curI)/(m1 + ma)
+    let ton = (Ic - curI) / (m1 + ma);
+    ton = Math.max(0.02, Math.min(0.98, ton));
+    const peakI = curI + m1 * ton;
+    const nextI = Math.max(0.05, peakI - m2 * (1 - ton));
+    ctx.lineTo(mapX(c + ton), mapY(peakI));
+    ctx.lineTo(mapX(c + 1), mapY(nextI));
+    curI = nextI;
+  }
+  ctx.stroke();
+  ctx.fillStyle="#94a3b8"; ctx.font="12px monospace";
+  ctx.fillText(`峰值电流模式 6 周期扰动演化 · D=${D.toFixed(2)}, m_a/m_2=${maRatio.toFixed(2)}`, padL+6, 17);
+}
+
+// ==================== TAB 3: Type II / Type III Bode Loop ====================
+["t3Type","s3Fi","s3Fz","s3Fp","s3Td"].forEach(id=>document.getElementById(id).addEventListener("input",drawTab3));
+function cMul(a,b){ return [a[0]*b[0]-a[1]*b[1], a[0]*b[1]+a[1]*b[0]]; }
+function cDiv(a,b){ const d=b[0]*b[0]+b[1]*b[1]; return [(a[0]*b[0]+a[1]*b[1])/d, (a[1]*b[0]-a[0]*b[1])/d]; }
+function drawTab3(){
+  const typ = t3Type.value;
+  const fi = +s3Fi.value * 1e3, fz = +s3Fz.value * 1e3, fp = +s3Fp.value * 1e3, Td = +s3Td.value * 1e-6;
+  v3Fi.textContent = (fi/1e3).toFixed(1); v3Fz.textContent = (fz/1e3).toFixed(1);
+  v3Fp.textContent = (fp/1e3).toFixed(0); v3Td.textContent = (Td*1e6).toFixed(1);
+
+  const f0 = 1500, Q = 4.5, fesr = 25000, G0 = 12.0;
+  const N = 220, fMin = 100, fMax = 200000;
+  const freqs=[], magT=[], phT=[], magP=[];
+  let fc = null, pm = null, gm = null;
+
+  for(let i=0;i<N;i++){
+    const f = fMin * Math.pow(fMax/fMin, i/(N-1));
+    freqs.push(f);
+    // Plant Gvd(jf) = G0 * (1 + jf/fesr) / (1 - (f/f0)^2 + j f/(Q f0))
+    const numP = [G0, G0 * (f/fesr)];
+    const denP = [1 - (f/f0)*(f/f0), f/(Q*f0)];
+    const Gp = cDiv(numP, denP);
+    // Digital delay e^{-j 2 pi f Td}
+    const phDelay = -2 * Math.PI * f * Td;
+    const Gd = [Math.cos(phDelay), Math.sin(phDelay)];
+    // Compensator Gc(jf)
+    // Type II: (fi / jf) * (1 + jf/fz) / (1 + jf/fp)
+    // Type III: (fi / jf) * (1 + jf/fz)^2 / (1 + jf/fp)^2
+    let Gc = cDiv([fi, 0], [0, f]);
+    const zTerm = [1, f/fz], pTerm = [1, f/fp];
+    Gc = cDiv(cMul(Gc, zTerm), pTerm);
+    if(typ === "type3") Gc = cDiv(cMul(Gc, zTerm), pTerm);
+
+    const T = cMul(cMul(Gp, Gd), Gc);
+    const mP = 20 * Math.log10(Math.hypot(Gp[0], Gp[1]));
+    const mT = 20 * Math.log10(Math.hypot(T[0], T[1]));
+    // Unwrapped analytical phase
+    const angP = Math.atan2(f/fesr, 1) - Math.atan2(f/(Q*f0), 1 - (f/f0)*(f/f0));
+    const mult = typ === "type3" ? 2 : 1;
+    const angC = -Math.PI/2 + mult * (Math.atan2(f/fz, 1) - Math.atan2(f/fp, 1));
+    const angDeg = (angP + angC + phDelay) * 180 / Math.PI;
+    magP.push(mP); magT.push(mT); phT.push(angDeg);
+
+    if(i>0 && magT[i-1] >= 0 && mT < 0 && fc === null){
+      const frac = magT[i-1] / (magT[i-1] - mT);
+      fc = freqs[i-1] + frac * (f - freqs[i-1]);
+      const phCross = phT[i-1] + frac * (angDeg - phT[i-1]);
+      pm = 180 + phCross;
+    }
+    if(i>0 && phT[i-1] >= -180 && angDeg < -180 && gm === null){
+      const frac = (phT[i-1] + 180) / (phT[i-1] - angDeg);
+      const mCross = magT[i-1] + frac * (mT - magT[i-1]);
+      gm = -mCross;
+    }
+  }
+
+  k3Fc.textContent = fc ? (fc/1e3).toFixed(2) + " kHz" : "未穿越";
+  k3Pm.textContent = pm !== null ? pm.toFixed(1) + "°" : "—";
+  k3Pm.className = "kpi-v " + (pm !== null && pm >= 45 ? "ok" : "bad");
+  k3Gm.textContent = gm !== null ? gm.toFixed(1) + " dB" : "> 30 dB";
+  const good = pm !== null && pm >= 45 && (gm === null || gm >= 6);
+  k3Ok.textContent = good ? "稳定裕度良好" : (pm !== null && pm > 0 ? "裕度偏小/易振铃" : "闭环不稳定!");
+  k3Ok.className = "kpi-v " + (good ? "ok" : "bad");
+
+  const cv = cv3, ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.clearRect(0,0,W,H);
+  const padL=48, padR=46, padT=24, padB=28, pw=W-padL-padR, ph=H-padT-padB;
+  const mapX = f => padL + (Math.log10(f/fMin)/Math.log10(fMax/fMin)) * pw;
+  const mapMag = db => padT + ph - ((Math.max(-60, Math.min(60, db)) + 60) / 120) * ph;
+  const mapPh = deg => padT + ph - ((Math.max(-270, Math.min(0, deg)) + 270) / 270) * ph;
+
+  // Grid
+  ctx.strokeStyle="#1e293b"; ctx.lineWidth=1;
+  [100,1000,10000,100000].forEach(f=>{
+    const x = mapX(f);
+    ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+ph); ctx.stroke();
+    ctx.fillStyle="#64748b"; ctx.font="11px monospace";
+    ctx.fillText(f>=1000?(f/1000)+"kHz":f+"Hz", x-14, H-8);
+  });
+  [-40,-20,0,20,40].forEach(db=>{
+    const y = mapMag(db);
+    ctx.strokeStyle = db===0 ? "#475569" : "#1e293b";
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(W-padR,y); ctx.stroke();
+    ctx.fillStyle="#22d3ee"; ctx.font="10.5px monospace"; ctx.fillText(db+"dB", 4, y+4);
+  });
+  // -180 deg line
+  const y180 = mapPh(-180);
+  ctx.strokeStyle="rgba(248,113,113,0.45)"; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(padL,y180); ctx.lineTo(W-padR,y180); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle="#f59e0b"; ctx.font="10.5px monospace";
+  ctx.fillText("-180°", W-padR+4, y180+4);
+  ctx.fillText("-90°", W-padR+4, mapPh(-90)+4);
+
+  // Plant mag
+  ctx.strokeStyle="#64748b"; ctx.lineWidth=1.5; ctx.setLineDash([4,3]); ctx.beginPath();
+  freqs.forEach((f,i)=>{ const x=mapX(f), y=mapMag(magP[i]); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+  ctx.stroke(); ctx.setLineDash([]);
+  // Loop mag
+  ctx.strokeStyle="#22d3ee"; ctx.lineWidth=2.5; ctx.beginPath();
+  freqs.forEach((f,i)=>{ const x=mapX(f), y=mapMag(magT[i]); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+  ctx.stroke();
+  // Loop phase
+  ctx.strokeStyle="#f59e0b"; ctx.lineWidth=2.2; ctx.beginPath();
+  freqs.forEach((f,i)=>{ const x=mapX(f), y=mapPh(phT[i]); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+  ctx.stroke();
+
+  if(fc){
+    const xf = mapX(fc);
+    ctx.strokeStyle="#34d399"; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(xf,padT); ctx.lineTo(xf,padT+ph); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.fillStyle="#94a3b8"; ctx.font="12px monospace";
+  ctx.fillText(`开关电源开环 Bode 图 (${typ.toUpperCase()}) · 100 Hz ~ 200 kHz`, padL+6, 16);
+}
+
+drawTab1();
+</script>
+</body>
+</html>

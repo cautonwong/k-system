@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>滑模控制 (SMC)、LLC 谐振 ZVS 与 BMS EKF 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8;
+    --acc:#f59e0b; --cyan:#22d3ee; --green:#34d399; --red:#f87171; --violet:#a78bfa; --pink:#f472b6;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1180px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:14px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(34,211,238,.14); color:var(--cyan); border:1px solid var(--cyan); font-weight:600; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .tab { padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:335px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .ctrl select { width:100%; background:#0f172a; color:#f8fafc; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:12.5px; }
+  .btn-row { display:flex; gap:8px; margin-bottom:10px; }
+  .btn { flex:1; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12.5px; font-weight:600; }
+  .btn.primary { background:var(--cyan); color:#0f172a; border-color:var(--cyan); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:14.5px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .kpi-v.ok { color:var(--green); }
+  .kpi-v.bad { color:var(--red); }
+  .kpi-v.cyan { color:var(--cyan); }
+  .kpi-v.violet { color:var(--violet); }
+  canvas { width:100%; height:360px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .note { font-size:12px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--cyan); }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:#94a3b8; margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>非线性滑模控制 (SMC)、LLC 谐振 ZVS 与 BMS EKF 实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Ogata · Rawlings · Erickson · Basso · Bozic · 王兆安 · 覆盖封顶节点 415–419</div>
+    </div>
+    <span class="badge">SMC 相平面 · LLC FHA/ZVS · 2RC EKF-SOC</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0)">1. 滑模控制 (SMC) 相平面与边界层抖振抑制</button>
+    <button class="tab" onclick="switchTab(1)">2. LLC 谐振变换器 FHA 增益 M(f_n, Q, L_n) 与 ZVS 区</button>
+    <button class="tab" onclick="switchTab(2)">3. 锂电池 2RC Thevenin 模型与 EKF SOC 实时估计</button>
+  </div>
+
+  <!-- TAB 1: Sliding-Mode Control Phase Portrait & Chattering -->
+  <div id="p0" class="panel active">
+    <div class="card">
+      <div class="btn-row">
+        <button id="btnSmcAnim" class="btn primary" onclick="toggleSmcAnim()">▶ 演示轨线演化</button>
+        <button class="btn" onclick="resetSmc()">重置默认参数</button>
+      </div>
+      <div class="ctrl"><label>滑模面斜率 λ (s = ė + λe) <b id="v1Lam">2.2</b></label><input id="s1Lam" type="range" min="0.5" max="5.0" step="0.1" value="2.2"></div>
+      <div class="ctrl"><label>切换增益 K (需满足 K > |d₀|) <b id="v1K">4.5</b></label><input id="s1K" type="range" min="0.5" max="10.0" step="0.1" value="4.5"></div>
+      <div class="ctrl"><label>边界层厚度 Φ (0 = 理想 sgn 抖振) <b id="v1Phi">0.25</b></label><input id="s1Phi" type="range" min="0.00" max="1.20" step="0.05" value="0.25"></div>
+      <div class="ctrl"><label>匹配外部扰动幅值 d₀ <b id="v1Dist">2.0</b></label><input id="s1Dist" type="range" min="0.0" max="5.0" step="0.2" value="2.0"></div>
+      <div class="ctrl"><label>初始误差 e(0) <b id="v1E0">2.4</b></label><input id="s1E0" type="range" min="-3.0" max="3.0" step="0.2" value="2.4"></div>
+      <div class="ctrl"><label>初始误差导数 ė(0) <b id="v1Ed0">1.2</b></label><input id="s1Ed0" type="range" min="-3.0" max="3.0" step="0.2" value="1.2"></div>
+      <div class="note">
+        <b>Lyapunov 到达条件与边界层权衡：</b>取 V(s) = ½s²，控制律 u = −λė − K·sat(s/Φ) 保证 s·ṡ ≤ −(K − d₀)|s| &lt; 0。当 Φ = 0 时为理想符号切换，系统对匹配扰动 d(t) 完全不变但控制量 u(t) 出现高频抖振；增大 Φ 用 sat(s/Φ) 连续过渡可消除抖振，但稳态误差退化至 |e| ≤ Φ/λ 边界带内。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">Lyapunov 到达裕度 (K − d₀)</div><div class="kpi-v ok" id="k1Marg">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">首次到达滑模面 t_r</div><div class="kpi-v cyan" id="k1Tr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">抖振指数 (u 高频翻转)</div><div class="kpi-v" id="k1Chat">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">稳态误差上界 Φ/λ</div><div class="kpi-v violet" id="k1Bnd">—</div></div>
+      </div>
+      <canvas id="cv1" width="780" height="360"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#22d3ee"></span>相平面轨线 (e, ė)</span>
+        <span><span class="dot" style="background:#f59e0b"></span>滑模面 s = ė + λe = 0</span>
+        <span><span class="dot" style="background:rgba(167,139,250,0.65)"></span>边界层 |s| ≤ Φ</span>
+        <span><span class="dot" style="background:#f87171"></span>右图：控制量 u(t) 抖振/平滑波形</span>
+        <span><span class="dot" style="background:#34d399"></span>右图：滑模变量 s(t)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: LLC Resonant Converter FHA Gain & ZVS Explorer -->
+  <div id="p1" class="panel">
+    <div class="card">
+      <div class="ctrl"><label>归一化开关频率 f_n = f_s / f_r <b id="v2Fn">0.88</b></label><input id="s2Fn" type="range" min="0.40" max="1.60" step="0.01" value="0.88"></div>
+      <div class="ctrl"><label>品质因数 Q = √(L_r/C_r) / R_ac (负载) <b id="v2Q">0.35</b></label><input id="s2Q" type="range" min="0.10" max="1.20" step="0.02" value="0.35"></div>
+      <div class="ctrl"><label>电感比 L_n = L_m / L_r <b id="v2Ln">5.0</b></label><input id="s2Ln" type="range" min="2.0" max="12.0" step="0.5" value="5.0"></div>
+      <div class="ctrl"><label>直流母线电压 V_in (V, 半桥 V_in/2) <b id="v2Vin">400</b></label><input id="s2Vin" type="range" min="320" max="430" step="5" value="400"></div>
+      <div class="ctrl"><label>变压器匝比 n = N_p / N_s <b id="v2N">4.0</b></label><input id="s2N" type="range" min="1.0" max="12.0" step="0.5" value="4.0"></div>
+      <div class="ctrl"><label>串联谐振频率 f_r (kHz) <b id="v2Fr">150</b></label><input id="s2Fr" type="range" min="60" max="500" step="10" value="150"></div>
+      <div class="note">
+        <b>LLC 基波近似 (FHA) 增益与 ZVS 边界：</b><br/>
+        M(f<sub>n</sub>, Q, L<sub>n</sub>) = 1 / √{ [1 + (1/L<sub>n</sub>)(1 − 1/f<sub>n</sub>²)]² + [Q(f<sub>n</sub> − 1/f<sub>n</sub>)]² }。<br/>
+        谐振点 f<sub>n</sub> = 1 处 M = 1 与负载无关；增益峰值点左侧（∂M/∂f<sub>n</sub> &gt; 0）呈容性阻抗，进入 ZCS 风险区（硬开通/体二极管反向恢复危及 MOSFET）；右侧（∂M/∂f<sub>n</sub> &lt; 0）呈感性阻抗，励磁电流在死区内抽走 C<sub>oss</sub> 电荷实现原边 ZVS 零电压开通。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">直流增益 M(f_n, Q, L_n)</div><div class="kpi-v cyan" id="k2M">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">工作区判定 (ZVS / ZCS)</div><div class="kpi-v ok" id="k2Zone">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">半桥输出电压 V_out</div><div class="kpi-v" id="k2Vout">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前 Q 峰值增益 M_max</div><div class="kpi-v violet" id="k2Mmax">—</div></div>
+      </div>
+      <canvas id="cv2" width="780" height="360"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#22d3ee"></span>当前 Q 增益曲线</span>
+        <span><span class="dot" style="background:#64748b"></span>多负载族曲线 (Q=0.15/0.3/0.5/0.8/1.1)</span>
+        <span><span class="dot" style="background:#f87171"></span>左侧红影：ZCS 容性硬开通危险区</span>
+        <span><span class="dot" style="background:#34d399"></span>右侧绿影：ZVS 感性软开关安全区</span>
+        <span><span class="dot" style="background:#f59e0b"></span>当前工作点 (f_n, M)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Li-ion 2RC Thevenin EKF SOC Tracker -->
+  <div id="p2" class="panel">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn primary" onclick="rerunEkf()">↻ 重新采样噪声</button>
+        <button class="btn" onclick="resetEkf()">重置默认工况</button>
+      </div>
+      <div class="ctrl">
+        <label>动态工况电流曲线 (脉冲 / 城郊循环)</label>
+        <select id="s3Prof">
+          <option value="pulse">HPPC 间歇脉冲放电 + 静置回弹</option>
+          <option value="drive">动态行车工况 (加速放电 + 再生制动回充)</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>初始 SOC 估计偏差 ΔSOC₀ (%) <b id="v3Err">+18%</b></label><input id="s3Err" type="range" min="-25" max="25" step="1" value="18"></div>
+      <div class="ctrl"><label>电流传感器零偏 I_bias (A, 导致安时漂移) <b id="v3Bias">0.40</b></label><input id="s3Bias" type="range" min="-1.0" max="1.0" step="0.05" value="0.40"></div>
+      <div class="ctrl"><label>电压测量噪声 σ_v (mV) <b id="v3SigV">12</b></label><input id="s3SigV" type="range" min="2" max="40" step="2" value="12"></div>
+      <div class="ctrl"><label>EKF 测量协方差权重 log₁₀(R) <b id="v3R">-3.6</b></label><input id="s3R" type="range" min="-5.0" max="-1.5" step="0.1" value="-3.6"></div>
+      <div class="note">
+        <b>2RC Thevenin 等效电路 + 扩展卡尔曼滤波 (EKF)：</b>状态向量 x = [SOC, V<sub>1</sub>, V<sub>2</sub>]<sup>T</sup>，观测方程 V<sub>t</sub> = OCV(SOC) − I·R<sub>0</sub> − V<sub>1</sub> − V<sub>2</sub>。雅可比矩阵 H<sub>k</sub> = [∂OCV/∂SOC, −1, −1] 利用端电压残差实时修正初始 SOC 误差与电流传感器零偏引起的安时积分 (Ah) 漂移。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">EKF 稳态 SOC RMSE</div><div class="kpi-v ok" id="k3Rmse">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">纯安时积分末段漂移</div><div class="kpi-v bad" id="k3AhErr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">误差收敛至 &lt;2% 用时</div><div class="kpi-v cyan" id="k3Conv">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">末端电压新息 |y_k|</div><div class="kpi-v" id="k3Innov">—</div></div>
+      </div>
+      <canvas id="cv3" width="780" height="360"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#34d399"></span>真实 SOC (%)</span>
+        <span><span class="dot" style="background:#22d3ee"></span>EKF 实时估计 SOC (%)</span>
+        <span><span class="dot" style="background:rgba(34,211,238,0.28)"></span>EKF ±3σ 置信带</span>
+        <span><span class="dot" style="background:#f87171"></span>纯安时积分 (Ah 漂移)</span>
+        <span><span class="dot" style="background:#f59e0b"></span>下窗：实测/估计端电压 V_t (V)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let activeTab = 0;
+function switchTab(idx) {
+  activeTab = idx;
+  document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active', i===idx));
+  document.querySelectorAll('.panel').forEach((p,i)=>p.classList.toggle('active', i===idx));
+  if (idx === 0) drawSmc();
+  if (idx === 1) drawLlc();
+  if (idx === 2) drawEkf();
+}
+
+// =========================================================================
+// TAB 1: Sliding-Mode Control (SMC) Phase Portrait & Chattering Simulator
+// =========================================================================
+let smcAnimId = null;
+let smcProgress = 1.0;
+
+function sat(z) {
+  if (z > 1) return 1;
+  if (z < -1) return -1;
+  return z;
+}
+
+function simulateSmc() {
+  const lam = parseFloat($('s1Lam').value);
+  const K = parseFloat($('s1K').value);
+  const phi = parseFloat($('s1Phi').value);
+  const d0 = parseFloat($('s1Dist').value);
+  let e = parseFloat($('s1E0').value);
+  let ed = parseFloat($('s1Ed0').value);
+
+  const dt = 0.004;
+  const N = 1500; // 6.0 seconds
+  const traj = [];
+  let tReach = null;
+  let flips = 0;
+  let prevU = 0;
+
+  for (let i = 0; i <= N; i++) {
+    const t = i * dt;
+    const s = ed + lam * e;
+    const sw = phi < 1e-4 ? (s >= 0 ? 1 : -1) : sat(s / phi);
+    const u = -lam * ed - K * sw;
+    const dist = d0 * Math.sin(3.2 * t + 0.4);
+    const edd = u + dist; // double integrator plant e_dd = u + d(t)
+
+    if (tReach === null && Math.abs(s) <= Math.max(phi, 0.08)) {
+      tReach = t;
+    }
+    if (i > 10 && Math.abs(u - prevU) > 0.35 * K) flips++;
+    prevU = u;
+
+    traj.push({ t, e, ed, s, u });
+    e += ed * dt + 0.5 * edd * dt * dt;
+    ed += edd * dt;
+    // clamp divergence if K < d0
+    if (Math.abs(e) > 12 || Math.abs(ed) > 12) break;
+  }
+  return { lam, K, phi, d0, traj, tReach, flips };
+}
+
+function drawSmc() {
+  const res = simulateSmc();
+  const { lam, K, phi, d0, traj, tReach, flips } = res;
+  $('v1Lam').textContent = lam.toFixed(1);
+  $('v1K').textContent = K.toFixed(1);
+  $('v1Phi').textContent = phi.toFixed(2);
+  $('v1Dist').textContent = d0.toFixed(1);
+  $('v1E0').textContent = parseFloat($('s1E0').value).toFixed(1);
+  $('v1Ed0').textContent = parseFloat($('s1Ed0').value).toFixed(1);
+
+  const marg = K - d0;
+  $('k1Marg').textContent = (marg > 0 ? '+' : '') + marg.toFixed(2) + (marg > 0 ? ' (满足)' : ' (失稳风险)');
+  $('k1Marg').className = 'kpi-v ' + (marg > 0 ? 'ok' : 'bad');
+  $('k1Tr').textContent = tReach !== null ? tReach.toFixed(2) + ' s' : '未到达';
+  $('k1Chat').textContent = flips > 40 ? flips + ' 次 (强抖振)' : flips > 5 ? flips + ' 次 (轻抖振)' : flips + ' 次 (平滑)';
+  $('k1Chat').className = 'kpi-v ' + (flips > 40 ? 'bad' : flips > 5 ? '' : 'ok');
+  $('k1Bnd').textContent = (phi / lam).toFixed(3);
+
+  const cv = $('cv1'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Left half: Phase portrait (e, ed)
+  const Lx = 48, Ly = 24, Lw = 350, Lh = 304;
+  const eMin = -3.6, eMax = 3.6, edMin = -4.2, edMax = 4.2;
+  const px = e => Lx + (e - eMin) / (eMax - eMin) * Lw;
+  const py = ed => Ly + Lh - (ed - edMin) / (edMax - edMin) * Lh;
+
+  // Grid left
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (let g = -3; g <= 3; g++) {
+    ctx.beginPath(); ctx.moveTo(px(g), Ly); ctx.lineTo(px(g), Ly + Lh); ctx.stroke();
+  }
+  for (let g = -4; g <= 4; g += 2) {
+    ctx.beginPath(); ctx.moveTo(Lx, py(g)); ctx.lineTo(Lx + Lw, py(g)); ctx.stroke();
+  }
+  ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(Lx, py(0)); ctx.lineTo(Lx + Lw, py(0)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px(0), Ly); ctx.lineTo(px(0), Ly + Lh); ctx.stroke();
+
+  // Clip phase portrait region
+  ctx.save();
+  ctx.beginPath(); ctx.rect(Lx, Ly, Lw, Lh); ctx.clip();
+
+  // Boundary layer band |ed + lam*e| <= phi
+  if (phi > 0.005) {
+    ctx.fillStyle = 'rgba(167,139,250,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(px(eMin), py(-lam * eMin + phi));
+    ctx.lineTo(px(eMax), py(-lam * eMax + phi));
+    ctx.lineTo(px(eMax), py(-lam * eMax - phi));
+    ctx.lineTo(px(eMin), py(-lam * eMin - phi));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Sliding surface line s = ed + lam*e = 0
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(px(eMin), py(-lam * eMin));
+  ctx.lineTo(px(eMax), py(-lam * eMax));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Trajectory up to smcProgress
+  const maxIdx = Math.max(2, Math.floor((traj.length - 1) * smcProgress));
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  for (let i = 0; i <= maxIdx; i++) {
+    const x = px(traj[i].e), y = py(traj[i].ed);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Start & current point
+  ctx.fillStyle = '#34d399';
+  ctx.beginPath(); ctx.arc(px(traj[0].e), py(traj[0].ed), 5, 0, Math.PI * 2); ctx.fill();
+  const cur = traj[maxIdx];
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath(); ctx.arc(px(cur.e), py(cur.ed), 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+  ctx.strokeRect(Lx, Ly, Lw, Lh);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '11px ui-monospace,monospace';
+  ctx.fillText('相平面 (e, ė)', Lx + 8, Ly + 15);
+  ctx.fillText('e', Lx + Lw - 12, py(0) - 5);
+  ctx.fillText('ė', px(0) + 6, Ly + 14);
+
+  // Right half: Top = u(t), Bottom = s(t)
+  const Rx = 432, Rw = 332;
+  const Uy = 24, Uh = 142;
+  const Sy = 186, Sh = 142;
+  const tMax = 6.0;
+  const tx = t => Rx + (t / tMax) * Rw;
+
+  // u(t) box
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(Rx, Uy, Rw, Uh);
+  const uLim = Math.max(8, K * 2.2);
+  const uy = u => Uy + Uh / 2 - (Math.max(-uLim, Math.min(uLim, u)) / uLim) * (Uh * 0.44);
+  ctx.strokeStyle = '#475569'; ctx.beginPath(); ctx.moveTo(Rx, Uy + Uh / 2); ctx.lineTo(Rx + Rw, Uy + Uh / 2); ctx.stroke();
+  ctx.strokeStyle = '#f87171'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i <= maxIdx; i++) {
+    const x = tx(traj[i].t), y = uy(traj[i].u);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#94a3b8'; ctx.fillText('控制输入 u(t) [抖振观测]', Rx + 8, Uy + 15);
+
+  // s(t) box
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(Rx, Sy, Rw, Sh);
+  const sLim = 6.5;
+  const sy = s => Sy + Sh / 2 - (Math.max(-sLim, Math.min(sLim, s)) / sLim) * (Sh * 0.44);
+  if (phi > 0.005) {
+    ctx.fillStyle = 'rgba(167,139,250,0.18)';
+    ctx.fillRect(Rx, sy(phi), Rw, sy(-phi) - sy(phi));
+  }
+  ctx.strokeStyle = '#475569'; ctx.beginPath(); ctx.moveTo(Rx, Sy + Sh / 2); ctx.lineTo(Rx + Rw, Sy + Sh / 2); ctx.stroke();
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i <= maxIdx; i++) {
+    const x = tx(traj[i].t), y = sy(traj[i].s);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#94a3b8'; ctx.fillText('滑模变量 s(t) = ė + λe', Rx + 8, Sy + 15);
+  ctx.fillText('0s', Rx, Sy + Sh + 13);
+  ctx.fillText('6.0s', Rx + Rw - 26, Sy + Sh + 13);
+}
+
+function toggleSmcAnim() {
+  if (smcAnimId) {
+    cancelAnimationFrame(smcAnimId); smcAnimId = null;
+    $('btnSmcAnim').textContent = '▶ 演示轨线演化';
+    return;
+  }
+  smcProgress = 0.02;
+  $('btnSmcAnim').textContent = '⏸ 暂停演化';
+  function step() {
+    smcProgress += 0.012;
+    if (smcProgress >= 1.0) {
+      smcProgress = 1.0;
+      drawSmc();
+      smcAnimId = null;
+      $('btnSmcAnim').textContent = '▶ 演示轨线演化';
+      return;
+    }
+    drawSmc();
+    smcAnimId = requestAnimationFrame(step);
+  }
+  smcAnimId = requestAnimationFrame(step);
+}
+
+function resetSmc() {
+  $('s1Lam').value = 2.2; $('s1K').value = 4.5; $('s1Phi').value = 0.25;
+  $('s1Dist').value = 2.0; $('s1E0').value = 2.4; $('s1Ed0').value = 1.2;
+  smcProgress = 1.0;
+  drawSmc();
+}
+
+// =========================================================================
+// TAB 2: LLC Resonant Converter FHA Gain & ZVS Explorer
+// =========================================================================
+function llcGain(fn, Q, Ln) {
+  const term1 = 1 + (1 / Ln) * (1 - 1 / (fn * fn));
+  const term2 = Q * (fn - 1 / fn);
+  return 1 / Math.sqrt(term1 * term1 + term2 * term2);
+}
+
+function findPeakFn(Q, Ln) {
+  let bestFn = 0.4, bestM = -1;
+  for (let fn = 0.30; fn <= 1.05; fn += 0.002) {
+    const m = llcGain(fn, Q, Ln);
+    if (m > bestM) { bestM = m; bestFn = fn; }
+  }
+  return { fnPeak: bestFn, mPeak: bestM };
+}
+
+function drawLlc() {
+  const fn = parseFloat($('s2Fn').value);
+  const Q = parseFloat($('s2Q').value);
+  const Ln = parseFloat($('s2Ln').value);
+  const Vin = parseFloat($('s2Vin').value);
+  const n = parseFloat($('s2N').value);
+  const fr = parseFloat($('s2Fr').value);
+
+  $('v2Fn').textContent = fn.toFixed(2);
+  $('v2Q').textContent = Q.toFixed(2);
+  $('v2Ln').textContent = Ln.toFixed(1);
+  $('v2Vin').textContent = Vin.toFixed(0);
+  $('v2N').textContent = n.toFixed(1);
+  $('v2Fr').textContent = fr.toFixed(0);
+
+  const M = llcGain(fn, Q, Ln);
+  const { fnPeak, mPeak } = findPeakFn(Q, Ln);
+  const isZvs = fn >= fnPeak;
+  const Vout = (Vin / 2) * M / n; // half-bridge LLC
+
+  $('k2M').textContent = M.toFixed(3);
+  $('k2Zone').textContent = isZvs ? 'ZVS 感性安全区 ✓' : 'ZCS 容性硬开通危险 ✗';
+  $('k2Zone').className = 'kpi-v ' + (isZvs ? 'ok' : 'bad');
+  $('k2Vout').textContent = Vout.toFixed(1) + ' V (f_s=' + (fn * fr).toFixed(0) + 'kHz)';
+  $('k2Mmax').textContent = mPeak.toFixed(2) + ' @ f_n=' + fnPeak.toFixed(2);
+
+  const cv = $('cv2'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 56, padR = 24, padT = 26, padB = 42;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const fnMin = 0.35, fnMax = 1.65;
+  const mMin = 0.0, mMax = 2.4;
+  const px = f => padL + (f - fnMin) / (fnMax - fnMin) * pw;
+  const py = m => padT + ph - (Math.min(mMax, m) - mMin) / (mMax - mMin) * ph;
+
+  // Shade ZCS (left of fnPeak) and ZVS (right of fnPeak)
+  ctx.fillStyle = 'rgba(248,113,113,0.11)';
+  ctx.fillRect(padL, padT, px(fnPeak) - padL, ph);
+  ctx.fillStyle = 'rgba(52,211,153,0.08)';
+  ctx.fillRect(px(fnPeak), padT, padL + pw - px(fnPeak), ph);
+
+  // Grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (let f = 0.4; f <= 1.61; f += 0.2) {
+    ctx.beginPath(); ctx.moveTo(px(f), padT); ctx.lineTo(px(f), padT + ph); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '11px ui-monospace,monospace';
+    ctx.fillText(f.toFixed(1), px(f) - 10, padT + ph + 16);
+  }
+  for (let m = 0; m <= 2.41; m += 0.4) {
+    ctx.beginPath(); ctx.moveTo(padL, py(m)); ctx.lineTo(padL + pw, py(m)); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.fillText(m.toFixed(1), 16, py(m) + 4);
+  }
+
+  // Resonant point lines (fn = 1, M = 1)
+  ctx.strokeStyle = '#64748b'; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(px(1.0), padT); ctx.lineTo(px(1.0), padT + ph); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(padL, py(1.0)); ctx.lineTo(padL + pw, py(1.0)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Family curves for multiple Q values
+  const qFam = [0.15, 0.30, 0.50, 0.80, 1.10];
+  qFam.forEach(qf => {
+    ctx.strokeStyle = 'rgba(148,163,184,0.38)'; ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let f = fnMin; f <= fnMax; f += 0.008) {
+      const m = llcGain(f, qf, Ln);
+      if (f === fnMin) ctx.moveTo(px(f), py(m)); else ctx.lineTo(px(f), py(m));
+    }
+    ctx.stroke();
+  });
+
+  // ZVS boundary locus connecting peaks across Q
+  ctx.strokeStyle = '#f87171'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 3]);
+  ctx.beginPath();
+  let first = true;
+  for (let q = 0.08; q <= 1.4; q += 0.04) {
+    const pk = findPeakFn(q, Ln);
+    if (pk.mPeak <= mMax && pk.fnPeak >= fnMin) {
+      if (first) { ctx.moveTo(px(pk.fnPeak), py(pk.mPeak)); first = false; }
+      else ctx.lineTo(px(pk.fnPeak), py(pk.mPeak));
+    }
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Active Q curve
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 3.0;
+  ctx.beginPath();
+  for (let f = fnMin; f <= fnMax; f += 0.005) {
+    const m = llcGain(f, Q, Ln);
+    if (f === fnMin) ctx.moveTo(px(f), py(m)); else ctx.lineTo(px(f), py(m));
+  }
+  ctx.stroke();
+
+  // Operating point
+  ctx.fillStyle = isZvs ? '#f59e0b' : '#f87171';
+  ctx.beginPath(); ctx.arc(px(fn), py(M), 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Resonant point (1,1)
+  ctx.fillStyle = '#a78bfa';
+  ctx.beginPath(); ctx.arc(px(1.0), py(1.0), 4.5, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1; ctx.strokeRect(padL, padT, pw, ph);
+  ctx.fillStyle = '#f87171'; ctx.font = 'bold 11.5px sans-serif';
+  ctx.fillText('ZCS 容性区 (硬开通)', padL + 10, padT + 18);
+  ctx.fillStyle = '#34d399';
+  ctx.fillText('ZVS 感性区 (零电压软开关)', px(fnPeak) + 12, padT + 18);
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px ui-monospace,monospace';
+  ctx.fillText('归一化频率 f_n = f_s / f_r', padL + pw / 2 - 70, H - 8);
+  ctx.fillText('增益 M', 8, padT + 12);
+}
+
+// =========================================================================
+// TAB 3: Li-ion 2RC Thevenin EKF SOC Tracker
+// =========================================================================
+let ekfSeed = 42;
+function seededRand() {
+  ekfSeed = (ekfSeed * 1664525 + 1013904223) % 4294967296;
+  return ekfSeed / 4294967296;
+}
+function randn() {
+  const u1 = Math.max(1e-7, seededRand()), u2 = seededRand();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+// Smooth NMC Li-ion OCV(soc) in [0,1] and analytical derivative dOCV/dsoc
+function ocvFn(s) {
+  const z = Math.max(0.01, Math.min(0.99, s));
+  return 3.05 + 1.08 * z - 0.12 * Math.exp(-14 * z) + 0.09 * Math.pow(z, 4);
+}
+function dOcvFn(s) {
+  const z = Math.max(0.01, Math.min(0.99, s));
+  return 1.08 + 1.68 * Math.exp(-14 * z) + 0.36 * Math.pow(z, 3);
+}
+
+function drawEkf() {
+  const prof = $('s3Prof').value;
+  const errPct = parseFloat($('s3Err').value);
+  const iBias = parseFloat($('s3Bias').value);
+  const sigVmV = parseFloat($('s3SigV').value);
+  const logR = parseFloat($('s3R').value);
+
+  $('v3Err').textContent = (errPct >= 0 ? '+' : '') + errPct.toFixed(0) + '%';
+  $('v3Bias').textContent = (iBias >= 0 ? '+' : '') + iBias.toFixed(2);
+  $('v3SigV').textContent = sigVmV.toFixed(0);
+  $('v3R').textContent = logR.toFixed(1);
+
+  ekfSeed = 1337 + Math.round(sigVmV * 17);
+  const dt = 2.0; // seconds
+  const N = 220; // 440s total
+  const Qcap = 3.2 * 3600; // 3.2 Ah in Coulombs
+  const R0 = 0.045, R1 = 0.025, C1 = 1200, R2 = 0.035, C2 = 4500;
+  const a1 = Math.exp(-dt / (R1 * C1));
+  const a2 = Math.exp(-dt / (R2 * C2));
+  const b1 = R1 * (1 - a1);
+  const b2 = R2 * (1 - a2);
+
+  // True states
+  let sTrue = 0.82, v1True = 0, v2True = 0;
+  // Pure Ah integration
+  let sAh = Math.max(0.05, Math.min(0.98, sTrue + errPct / 100));
+  // EKF states x = [soc, v1, v2]
+  let x = [sAh, 0, 0];
+  let P = [
+    [0.06, 0, 0],
+    [0, 1e-4, 0],
+    [0, 0, 1e-4]
+  ];
+  const Qmat = [2e-7, 1e-6, 1e-6];
+  const Rval = Math.pow(10, logR);
+  const sigV = sigVmV / 1000;
+
+  const log = [];
+  let convTime = null;
+  let sqErrSum = 0, sqCount = 0;
+  let lastInnov = 0;
+
+  for (let k = 0; k <= N; k++) {
+    const t = k * dt;
+    let Itrue = 0;
+    if (prof === 'pulse') {
+      const cyc = t % 80;
+      Itrue = cyc < 35 ? 3.5 : (cyc < 55 ? 0.0 : 2.2);
+    } else {
+      Itrue = 2.4 + 2.8 * Math.sin(0.055 * t) + 1.5 * Math.cos(0.14 * t);
+    }
+    const Imeas = Itrue + iBias;
+    const VtTrue = ocvFn(sTrue) - Itrue * R0 - v1True - v2True;
+    const VtMeas = VtTrue + sigV * randn();
+
+    // EKF Predict
+    const xPred = [
+      Math.max(0.01, Math.min(0.99, x[0] - (Imeas * dt) / Qcap)),
+      a1 * x[1] + b1 * Imeas,
+      a2 * x[2] + b2 * Imeas
+    ];
+    // F = diag(1, a1, a2)
+    const F = [1, a1, a2];
+    const Ppred = [[0,0,0],[0,0,0],[0,0,0]];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        Ppred[r][c] = F[r] * P[r][c] * F[c] + (r === c ? Qmat[r] : 0);
+      }
+    }
+
+    // EKF Update
+    const hVal = ocvFn(xPred[0]) - Imeas * R0 - xPred[1] - xPred[2];
+    const yk = VtMeas - hVal;
+    lastInnov = yk;
+    const Hvec = [dOcvFn(xPred[0]), -1, -1];
+    // S = H P H^T + R
+    const PH = [0, 0, 0];
+    for (let r = 0; r < 3; r++) {
+      PH[r] = Ppred[r][0] * Hvec[0] + Ppred[r][1] * Hvec[1] + Ppred[r][2] * Hvec[2];
+    }
+    const S = Hvec[0] * PH[0] + Hvec[1] * PH[1] + Hvec[2] * PH[2] + Rval;
+    const Kvec = [PH[0] / S, PH[1] / S, PH[2] / S];
+
+    x = [
+      Math.max(0.01, Math.min(0.99, xPred[0] + Kvec[0] * yk)),
+      xPred[1] + Kvec[1] * yk,
+      xPred[2] + Kvec[2] * yk
+    ];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        P[r][c] = Ppred[r][c] - Kvec[r] * (Hvec[0] * Ppred[0][c] + Hvec[1] * Ppred[1][c] + Hvec[2] * Ppred[2][c]);
+      }
+    }
+
+    const sigSoc = Math.sqrt(Math.max(1e-9, P[0][0]));
+    log.push({ t, sTrue: sTrue * 100, sEkf: x[0] * 100, sAh: sAh * 100, sig3: 3 * sigSoc * 100, VtMeas, hVal });
+
+    if (convTime === null && Math.abs(x[0] - sTrue) < 0.02) convTime = t;
+    if (k > 60) {
+      sqErrSum += Math.pow((x[0] - sTrue) * 100, 2);
+      sqCount++;
+    }
+
+    // Advance true plant & Ah integrator
+    sTrue = Math.max(0.02, Math.min(0.99, sTrue - (Itrue * dt) / Qcap));
+    v1True = a1 * v1True + b1 * Itrue;
+    v2True = a2 * v2True + b2 * Itrue;
+    sAh = Math.max(0.01, Math.min(0.99, sAh - (Imeas * dt) / Qcap));
+  }
+
+  const rmse = Math.sqrt(sqErrSum / Math.max(1, sqCount));
+  const ahDrift = Math.abs(log[log.length - 1].sAh - log[log.length - 1].sTrue);
+  $('k3Rmse').textContent = rmse.toFixed(2) + ' %';
+  $('k3Rmse').className = 'kpi-v ' + (rmse < 2.0 ? 'ok' : 'bad');
+  $('k3AhErr').textContent = ahDrift.toFixed(1) + ' %';
+  $('k3Conv').textContent = convTime !== null ? convTime.toFixed(0) + ' s' : '>440 s';
+  $('k3Innov').textContent = (Math.abs(lastInnov) * 1000).toFixed(1) + ' mV';
+
+  // Render dual stacked plots: Top = SOC %, Bottom = Terminal Voltage V_t
+  const cv = $('cv3'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 52, padR = 20, pw = W - padL - padR;
+  const Ty = 20, Th = 195;
+  const By = 236, Bh = 96;
+  const tMax = N * dt;
+  const tx = t => padL + (t / tMax) * pw;
+  const sy = s => Ty + Th - (Math.max(30, Math.min(105, s)) - 30) / 75 * Th;
+  const vy = v => By + Bh - (Math.max(3.2, Math.min(4.2, v)) - 3.2) / 1.0 * Bh;
+
+  // Top grid
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  for (let s = 40; s <= 100; s += 20) {
+    ctx.beginPath(); ctx.moveTo(padL, sy(s)); ctx.lineTo(padL + pw, sy(s)); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.font = '11px ui-monospace,monospace';
+    ctx.fillText(s + '%', 14, sy(s) + 4);
+  }
+
+  // +-3 sigma band
+  ctx.fillStyle = 'rgba(34,211,238,0.16)';
+  ctx.beginPath();
+  for (let i = 0; i < log.length; i++) {
+    const x0 = tx(log[i].t), y0 = sy(log[i].sEkf + log[i].sig3);
+    if (i === 0) ctx.moveTo(x0, y0); else ctx.lineTo(x0, y0);
+  }
+  for (let i = log.length - 1; i >= 0; i--) {
+    ctx.lineTo(tx(log[i].t), sy(log[i].sEkf - log[i].sig3));
+  }
+  ctx.closePath(); ctx.fill();
+
+  // Pure Ah curve
+  ctx.strokeStyle = '#f87171'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  log.forEach((p, i) => i === 0 ? ctx.moveTo(tx(p.t), sy(p.sAh)) : ctx.lineTo(tx(p.t), sy(p.sAh)));
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // True SOC curve
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  log.forEach((p, i) => i === 0 ? ctx.moveTo(tx(p.t), sy(p.sTrue)) : ctx.lineTo(tx(p.t), sy(p.sTrue)));
+  ctx.stroke();
+
+  // EKF SOC curve
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  log.forEach((p, i) => i === 0 ? ctx.moveTo(tx(p.t), sy(p.sEkf)) : ctx.lineTo(tx(p.t), sy(p.sEkf)));
+  ctx.stroke();
+
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(padL, Ty, pw, Th);
+  ctx.fillStyle = '#cbd5e1'; ctx.fillText('荷电状态 SOC (%) 实时追踪对比', padL + 10, Ty + 16);
+
+  // Bottom plot: V_t
+  ctx.strokeStyle = '#1e293b';
+  [3.4, 3.8, 4.1].forEach(v => {
+    ctx.beginPath(); ctx.moveTo(padL, vy(v)); ctx.lineTo(padL + pw, vy(v)); ctx.stroke();
+    ctx.fillStyle = '#94a3b8'; ctx.fillText(v.toFixed(1) + 'V', 14, vy(v) + 4);
+  });
+  ctx.strokeStyle = 'rgba(245,158,11,0.55)'; ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  log.forEach((p, i) => i === 0 ? ctx.moveTo(tx(p.t), vy(p.VtMeas)) : ctx.lineTo(tx(p.t), vy(p.VtMeas)));
+  ctx.stroke();
+  ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  log.forEach((p, i) => i === 0 ? ctx.moveTo(tx(p.t), vy(p.hVal)) : ctx.lineTo(tx(p.t), vy(p.hVal)));
+  ctx.stroke();
+
+  ctx.strokeStyle = '#334155'; ctx.strokeRect(padL, By, pw, Bh);
+  ctx.fillStyle = '#cbd5e1'; ctx.fillText('端电压实测 V_t (橙) vs EKF 观测输出 ĥ(x) (紫)', padL + 10, By + 15);
+  ctx.fillStyle = '#94a3b8'; ctx.fillText('0s', padL, By + Bh + 15);
+  ctx.fillText('220s', padL + pw / 2 - 14, By + Bh + 15);
+  ctx.fillText('440s', padL + pw - 28, By + Bh + 15);
+}
+
+function rerunEkf() { ekfSeed += 7919; drawEkf(); }
+function resetEkf() {
+  $('s3Prof').value = 'pulse'; $('s3Err').value = 18; $('s3Bias').value = 0.40;
+  $('s3SigV').value = 12; $('s3R').value = -3.6;
+  drawEkf();
+}
+
+// Wire sliders
+['s1Lam','s1K','s1Phi','s1Dist','s1E0','s1Ed0'].forEach(id => $(id).addEventListener('input', () => { smcProgress = 1.0; drawSmc(); }));
+['s2Fn','s2Q','s2Ln','s2Vin','s2N','s2Fr'].forEach(id => $(id).addEventListener('input', drawLlc));
+['s3Prof','s3Err','s3Bias','s3SigV','s3R'].forEach(id => $(id).addEventListener('input', drawEkf));
+
+drawSmc();
+</script>
+</body>
+</html>

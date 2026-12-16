@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>香农容量/LDPC、2D 粒子滤波与语音 MFCC/AEC 实验室 · K-System Livebook</title>
+<style>
+  :root {
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --acc:#38bdf8; --acc2:#34d399; --warn:#fbbf24; --err:#f87171; --purp:#a78bfa;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1200px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:#cbd5e1; cursor:pointer; font-size:13px; font-weight:600; transition:all .15s; }
+  .tab.active, .tab:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .panel { display:none; }
+  .panel.active { display:grid; grid-template-columns:340px 1fr; gap:16px; }
+  @media(max-width:880px){ .panel.active{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:11px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  .canvas-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media(max-width:720px){ .canvas-grid{ grid-template-columns:1fr; } }
+  canvas { width:100%; height:340px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:11px; }
+  .btn { padding:6px 11px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; transition:all .12s; }
+  .btn.active, .btn:hover { background:var(--acc2); color:#0f172a; border-color:var(--acc2); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>香农容量/LDPC、2D 粒子滤波与语音 MFCC/AEC 实验室</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Gallager + Brown &amp; Hwang + Fadali + Kuo + 张贤达 · 香农极限与编码瀑布 · SMC 粒子退化与系统重采样 · 梅尔倒谱与 NLMS 回声消除</div>
+    </div>
+    <span class="badge">信号与 DSP · Livebook #6 (KP 318–323)</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tShannon" onclick="switchTab('shannon')">1. 香农容量极限与 LDPC/Polar 瀑布</button>
+    <button class="tab" id="tPf" onclick="switchTab('pf')">2. 2D 粒子滤波 (SMC) 重采样与退化</button>
+    <button class="tab" id="tAudio" onclick="switchTab('audio')">3. 语音 MFCC 梅尔滤波器与 AEC 降噪</button>
+  </div>
+
+  <!-- Panel 1: Shannon Capacity & Eb/N0 Waterfall -->
+  <div class="panel active" id="pShannon">
+    <div class="card">
+      <div class="ctrl"><label>工作点 E<sub>b</sub>/N<sub>0</sub> (dB) <b id="vEbN0">3.0</b></label><input id="sEbN0" type="range" min="-2.0" max="12.0" step="0.2" value="3.0"></div>
+      <div class="ctrl"><label>目标频谱效率 η = R/B (bit/s/Hz) <b id="vEta">2.0</b></label><input id="sEta" type="range" min="0.25" max="8.0" step="0.25" value="2.0"></div>
+      <div class="ctrl"><label>信道带宽 B (MHz) <b id="vBw">20</b></label><input id="sBw" type="range" min="1" max="100" step="1" value="20"></div>
+      <div class="ctrl"><label>LDPC 置信传播迭代次数 <b id="vIter">12</b></label><input id="sIter" type="range" min="1" max="30" step="1" value="12"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bCodeLdpc" onclick="setCodeMode('ldpc')">LDPC (R=1/2, BP)</button>
+        <button class="btn" id="bCodePolar" onclick="setCodeMode('polar')">Polar (R=1/2, SCL)</button>
+        <button class="btn" id="bCodeConv" onclick="setCodeMode('conv')">卷积码 (Viterbi)</button>
+      </div>
+      <div class="note">
+        <b>香农工程极限：</b>由 C/B = log<sub>2</sub>(1 + (E<sub>b</sub>/N<sub>0</sub>)·(C/B)) 可得任意频谱效率 η 所需的最小 E<sub>b</sub>/N<sub>0</sub> = (2<sup>η</sup> − 1)/η。当 η → 0 时趋近绝对下界 <b>ln 2 ≈ −1.59 dB</b>。现代 LDPC 稀疏 Tanner 图置信传播与 5G Polar 码在长码长下可逼近香农限 0.5–1.0 dB 以内，并在瀑布区呈现极陡峭的 BER 悬崖。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">所需最小 E<sub>b</sub>/N<sub>0</sub></div><div class="kpi-v" id="kMinEb">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">距香农限余量</div><div class="kpi-v" id="kGap">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">信道容量 C</div><div class="kpi-v" id="kCap">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">当前编码 BER</div><div class="kpi-v" id="kBer">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cvShannon" width="430" height="340"></canvas>
+        <canvas id="cvWaterfall" width="430" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：香农容量边界 C/B vs E<sub>b</sub>/N<sub>0</sub></span>
+        <span><i class="dot" style="background:#f87171"></i>左图：不可达区域 (−1.59 dB 绝对极限)</span>
+        <span><i class="dot" style="background:#34d399"></i>右图：LDPC/Polar 瀑布曲线 vs 未编码 BPSK</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 2: 2D Particle Filter Resampling & Degeneracy -->
+  <div class="panel" id="pPf">
+    <div class="card">
+      <div class="ctrl"><label>粒子数量 N <b id="vPfN">200</b></label><input id="sPfN" type="range" min="40" max="600" step="20" value="200"></div>
+      <div class="ctrl"><label>过程噪声 σ<sub>q</sub> <b id="vPfQ">0.28</b></label><input id="sPfQ" type="range" min="0.05" max="0.80" step="0.05" value="0.28"></div>
+      <div class="ctrl"><label>测距/方位观测噪声 σ<sub>r</sub> <b id="vPfR">0.45</b></label><input id="sPfR" type="range" min="0.10" max="1.50" step="0.05" value="0.45"></div>
+      <div class="ctrl"><label>重采样阈值 N<sub>th</sub> / N <b id="vPfTh">0.50</b></label><input id="sPfTh" type="range" min="0.00" max="1.00" step="0.05" value="0.50"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bResSys" onclick="setResMode('systematic')">系统重采样 (Systematic)</button>
+        <button class="btn" id="bResNone" onclick="setResMode('none')">关闭重采样 (观察退化)</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn" onclick="stepPf(1)">单步推进 +1</button>
+        <button class="btn active" id="bPfRun" onclick="togglePfRun()">暂停 / 运行</button>
+        <button class="btn" onclick="resetPf()">重置轨迹</button>
+      </div>
+      <div class="note">
+        <b>SMC 粒子退化与重采样：</b>在强非线性距离-方位角观测下，粒子滤波通过蒙特卡洛样本集 {x<sub>k</sub><sup>(i)</sup>, w<sub>k</sub><sup>(i)</sup>} 直接逼近任意非高斯后验。若关闭重采样，数步后绝大多数粒子权重归零，有效粒子数 <b>N<sub>eff</sub> = 1 / ∑(w̃<sub>i</sub>)<sup>2</sup> → 1</b>（粒子退化）；开启<b>系统重采样</b>（N<sub>eff</sub> &lt; N<sub>th</sub> 时触发）可复制高权重粒子、淘汰低权重粒子，稳定跟踪非线性轨迹。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">时间步 k</div><div class="kpi-v" id="kPfStep">0</div></div>
+        <div class="kpi-box"><div class="kpi-k">有效粒子数 N<sub>eff</sub></div><div class="kpi-v" id="kPfEss">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">PF 瞬时位置误差</div><div class="kpi-v" id="kPfErr">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">重采样累计次数</div><div class="kpi-v" id="kPfRes">0</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cvPf2d" width="430" height="340"></canvas>
+        <canvas id="cvPfEss" width="430" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：粒子云 (点径 ∝ 权重 w<sub>i</sub>)</span>
+        <span><i class="dot" style="background:#fbbf24"></i>左图：真实非线性目标轨迹</span>
+        <span><i class="dot" style="background:#34d399"></i>左图：PF 加权后验估计 · 右图：ESS 演化曲线</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 3: Speech Mel-Filterbank MFCC & NLMS AEC -->
+  <div class="panel" id="pAudio">
+    <div class="card">
+      <div class="ctrl"><label>梅尔三角滤波器组数 M <b id="vMelM">16</b></label><input id="sMelM" type="range" min="8" max="26" step="2" value="16"></div>
+      <div class="ctrl"><label>基音频率 F<sub>0</sub> (Hz) <b id="vF0">140</b></label><input id="sF0" type="range" min="90" max="300" step="10" value="140"></div>
+      <div class="ctrl"><label>NLMS 步长 μ <b id="vMu">0.45</b></label><input id="sMu" type="range" min="0.05" max="1.20" step="0.05" value="0.45"></div>
+      <div class="ctrl"><label>房间混响尾长 L<sub>echo</sub> (抽头) <b id="vEchoL">24</b></label><input id="sEchoL" type="range" min="8" max="48" step="4" value="24"></div>
+      <div class="btn-row">
+        <button class="btn active" id="bVowelA" onclick="setPhoneme('a')">元音 /a/ (强共振峰)</button>
+        <button class="btn" id="bVowelI" onclick="setPhoneme('i')">元音 /i/ (高频共振)</button>
+        <button class="btn" id="bFricS" onclick="setPhoneme('s')">清擦音 /s/ (宽带噪声)</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="bDtd" onclick="toggleDoubleTalk()">双讲干扰 (Double-Talk): OFF</button>
+      </div>
+      <div class="note">
+        <b>听觉梅尔尺度与回声消除：</b>人耳对低频分辨密、高频分辨疏，映射 <b>m = 2595·log<sub>10</sub>(1 + f/700)</b> 构造三角梅尔滤波器组，经对数压缩与 DCT-II 去相关即得 <b>MFCC</b> 倒谱特征。右侧仿真扬声器→麦克风房间冲激响应的 <b>NLMS 声学回声消除 (AEC)</b>，观察步长 μ 与双讲 (Double-Talk) 对回声抑制比 <b>ERLE (dB)</b> 收敛的影响。
+      </div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">第一共振峰 F<sub>1</sub></div><div class="kpi-v" id="kF1">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">主倒谱能量 c<sub>1</sub></div><div class="kpi-v" id="kC1">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">稳态 ERLE 抑制</div><div class="kpi-v" id="kErle">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">滤波器失配度</div><div class="kpi-v" id="kMis">—</div></div>
+      </div>
+      <div class="canvas-grid">
+        <canvas id="cvMel" width="430" height="340"></canvas>
+        <canvas id="cvAec" width="430" height="340"></canvas>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i>左图：语音频谱包络与 Mel 三角滤波器组</span>
+        <span><i class="dot" style="background:#a78bfa"></i>左下条形：前 12 维 MFCC 倒谱系数</span>
+        <span><i class="dot" style="background:#34d399"></i>右图：NLMS 回声消除 ERLE (dB) 收敛曲线</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========== Tab Switching ==========
+function switchTab(name) {
+  ['shannon','pf','audio'].forEach(k => {
+    const cap = k.charAt(0).toUpperCase() + k.slice(1);
+    document.getElementById('t' + cap).classList.toggle('active', k === name);
+    document.getElementById('p' + cap).classList.toggle('active', k === name);
+  });
+  if (name === 'shannon') drawShannonPanel();
+  if (name === 'pf') drawPfPanel();
+  if (name === 'audio') drawAudioPanel();
+}
+
+// ========== Panel 1: Shannon Capacity & Waterfall ==========
+let codeMode = 'ldpc';
+function setCodeMode(m) {
+  codeMode = m;
+  ['ldpc','polar','conv'].forEach(k => {
+    const id = 'bCode' + k.charAt(0).toUpperCase() + k.slice(1);
+    document.getElementById(id).classList.toggle('active', k === m);
+  });
+  drawShannonPanel();
+}
+
+function erfcApprox(x) {
+  if (x < 0) return 2 - erfcApprox(-x);
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  return poly * Math.exp(-x * x);
+}
+
+function codedBer(ebn0Db, mode, iter) {
+  const lin = Math.pow(10, ebn0Db / 10);
+  const uncoded = 0.5 * erfcApprox(Math.sqrt(lin));
+  if (mode === 'uncoded') return Math.max(1e-8, Math.min(0.5, uncoded));
+  if (mode === 'conv') {
+    // R=1/2, K=7 Viterbi coding gain ~5.2 dB at 1e-5
+    const eff = Math.pow(10, (ebn0Db + 3.8) / 10);
+    const b = 0.5 * erfcApprox(Math.sqrt(1.65 * eff));
+    return Math.max(1e-8, Math.min(0.5, b * 1.4));
+  }
+  if (mode === 'ldpc') {
+    // Waterfall threshold improves with BP iterations toward ~0.9 dB for R=1/2
+    const th = 0.85 + 2.6 * Math.exp(-iter / 5.5);
+    const slope = 5.2 + 0.14 * Math.min(iter, 25);
+    const wf = 0.5 / (1 + Math.exp(slope * (ebn0Db - th)));
+    const floor = 1.5e-7 * Math.exp(-0.25 * Math.max(0, ebn0Db - th));
+    return Math.max(1e-8, Math.min(0.5, wf + floor));
+  }
+  // Polar R=1/2 SCL
+  const th = 1.10 + 1.8 * Math.exp(-iter / 6.0);
+  const slope = 4.6 + 0.10 * Math.min(iter, 25);
+  const wf = 0.5 / (1 + Math.exp(slope * (ebn0Db - th)));
+  return Math.max(1e-8, Math.min(0.5, wf + 3e-8));
+}
+
+function drawShannonPanel() {
+  const ebn0Db = parseFloat(document.getElementById('sEbN0').value);
+  const eta = parseFloat(document.getElementById('sEta').value);
+  const bwMHz = parseFloat(document.getElementById('sBw').value);
+  const iter = parseInt(document.getElementById('sIter').value, 10);
+
+  document.getElementById('vEbN0').textContent = ebn0Db.toFixed(1);
+  document.getElementById('vEta').textContent = eta.toFixed(2);
+  document.getElementById('vBw').textContent = bwMHz;
+  document.getElementById('vIter').textContent = iter;
+
+  const minEbLin = (Math.pow(2, eta) - 1) / eta;
+  const minEbDb = 10 * Math.log10(minEbLin);
+  const gapDb = ebn0Db - minEbDb;
+  const snrLin = Math.pow(10, ebn0Db / 10) * eta;
+  const capMbps = bwMHz * Math.log2(1 + snrLin);
+  const curBer = codedBer(ebn0Db, codeMode, iter);
+
+  document.getElementById('kMinEb').textContent = minEbDb.toFixed(2) + ' dB';
+  document.getElementById('kGap').textContent = (gapDb >= 0 ? '+' : '') + gapDb.toFixed(2) + ' dB';
+  document.getElementById('kGap').style.color = gapDb >= 0 ? '#34d399' : '#f87171';
+  document.getElementById('kCap').textContent = capMbps.toFixed(1) + ' Mbps';
+  document.getElementById('kBer').textContent = curBer < 1e-7 ? '< 1e-7' : curBer.toExponential(1);
+
+  // Canvas 1: Shannon Limit Plane
+  const cv1 = document.getElementById('cvShannon');
+  const ctx1 = cv1.getContext('2d');
+  const W = cv1.width, H = cv1.height;
+  ctx1.clearRect(0, 0, W, H);
+  const pad = { l: 48, r: 18, t: 28, b: 40 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+  const xMin = -3, xMax = 18, yMin = 0, yMax = 8.5;
+  const X = v => pad.l + (v - xMin) / (xMax - xMin) * pw;
+  const Y = v => pad.t + ph - (v - yMin) / (yMax - yMin) * ph;
+
+  // Grid
+  ctx1.strokeStyle = '#1e293b'; ctx1.lineWidth = 1;
+  for (let gx = -2; gx <= 18; gx += 2) {
+    ctx1.beginPath(); ctx1.moveTo(X(gx), pad.t); ctx1.lineTo(X(gx), pad.t + ph); ctx1.stroke();
+  }
+  for (let gy = 0; gy <= 8; gy += 2) {
+    ctx1.beginPath(); ctx1.moveTo(pad.l, Y(gy)); ctx1.lineTo(pad.l + pw, Y(gy)); ctx1.stroke();
+  }
+
+  // Unachievable region shade
+  ctx1.beginPath();
+  ctx1.moveTo(X(xMin), Y(yMin));
+  ctx1.lineTo(X(-1.5917), Y(0));
+  for (let e = 0.05; e <= yMax; e += 0.1) {
+    const db = 10 * Math.log10((Math.pow(2, e) - 1) / e);
+    if (db <= xMax) ctx1.lineTo(X(db), Y(e));
+  }
+  ctx1.lineTo(X(xMin), Y(yMax));
+  ctx1.closePath();
+  ctx1.fillStyle = 'rgba(248,113,113,0.12)';
+  ctx1.fill();
+
+  // Ultimate Shannon limit vertical line (-1.59 dB)
+  ctx1.strokeStyle = '#f87171'; ctx1.setLineDash([4, 4]); ctx1.lineWidth = 1.5;
+  ctx1.beginPath(); ctx1.moveTo(X(-1.59), pad.t); ctx1.lineTo(X(-1.59), pad.t + ph); ctx1.stroke();
+  ctx1.setLineDash([]);
+  ctx1.fillStyle = '#f87171'; ctx1.font = '11px monospace';
+  ctx1.fillText('-1.59 dB', X(-1.59) + 4, pad.t + 14);
+
+  // Shannon capacity curve
+  ctx1.strokeStyle = '#38bdf8'; ctx1.lineWidth = 2.4;
+  ctx1.beginPath();
+  for (let e = 0.02; e <= yMax; e += 0.05) {
+    const db = 10 * Math.log10((Math.pow(2, e) - 1) / e);
+    const px = X(db), py = Y(e);
+    if (e === 0.02) ctx1.moveTo(px, py); else ctx1.lineTo(px, py);
+  }
+  ctx1.stroke();
+
+  // Operating point
+  const opX = X(Math.max(xMin, Math.min(xMax, ebn0Db)));
+  const opY = Y(eta);
+  ctx1.strokeStyle = '#fbbf24'; ctx1.setLineDash([3, 3]); ctx1.lineWidth = 1.2;
+  ctx1.beginPath(); ctx1.moveTo(opX, opY); ctx1.lineTo(X(minEbDb), opY); ctx1.stroke();
+  ctx1.setLineDash([]);
+  ctx1.fillStyle = gapDb >= 0 ? '#34d399' : '#f87171';
+  ctx1.beginPath(); ctx1.arc(opX, opY, 6, 0, Math.PI * 2); ctx1.fill();
+  ctx1.strokeStyle = '#fff'; ctx1.lineWidth = 1.5; ctx1.stroke();
+
+  // Axes & labels
+  ctx1.strokeStyle = '#475569'; ctx1.lineWidth = 1.2;
+  ctx1.strokeRect(pad.l, pad.t, pw, ph);
+  ctx1.fillStyle = '#94a3b8'; ctx1.font = '11px sans-serif';
+  ctx1.fillText('香农容量边界: η = C/B vs Eb/N0', pad.l, 18);
+  ctx1.fillText('Eb/N0 (dB)', pad.l + pw / 2 - 26, H - 8);
+  for (let gx = -2; gx <= 16; gx += 4) ctx1.fillText(gx, X(gx) - 8, H - 24);
+  for (let gy = 0; gy <= 8; gy += 2) ctx1.fillText(gy, 22, Y(gy) + 4);
+
+  // Canvas 2: BER Waterfall Curves
+  const cv2 = document.getElementById('cvWaterfall');
+  const ctx2 = cv2.getContext('2d');
+  ctx2.clearRect(0, 0, W, H);
+  const bxMin = -2, bxMax = 12, byMin = -7, byMax = 0;
+  const BX = v => pad.l + (v - bxMin) / (bxMax - bxMin) * pw;
+  const BY = logv => pad.t + ph - (logv - byMin) / (byMax - byMin) * ph;
+
+  ctx2.strokeStyle = '#1e293b'; ctx2.lineWidth = 1;
+  for (let gx = -2; gx <= 12; gx += 2) {
+    ctx2.beginPath(); ctx2.moveTo(BX(gx), pad.t); ctx2.lineTo(BX(gx), pad.t + ph); ctx2.stroke();
+  }
+  for (let gy = -7; gy <= 0; gy += 1) {
+    ctx2.beginPath(); ctx2.moveTo(pad.l, BY(gy)); ctx2.lineTo(pad.l + pw, BY(gy)); ctx2.stroke();
+  }
+
+  // R=1/2 Shannon limit vertical line (0.187 dB for BPSK/complex)
+  ctx2.strokeStyle = '#f87171'; ctx2.setLineDash([4, 4]); ctx2.lineWidth = 1.4;
+  ctx2.beginPath(); ctx2.moveTo(BX(0.19), pad.t); ctx2.lineTo(BX(0.19), pad.t + ph); ctx2.stroke();
+  ctx2.setLineDash([]);
+  ctx2.fillStyle = '#f87171'; ctx2.font = '10px monospace';
+  ctx2.fillText('R=1/2 极限 0.19dB', BX(0.19) + 4, pad.t + 14);
+
+  const curves = [
+    { m: 'uncoded', col: '#64748b', dash: [5, 4], w: 1.6, lbl: 'Uncoded' },
+    { m: 'conv', col: '#fbbf24', dash: [], w: codeMode === 'conv' ? 2.6 : 1.3, lbl: 'Conv+Viterbi' },
+    { m: 'polar', col: '#a78bfa', dash: [], w: codeMode === 'polar' ? 2.6 : 1.3, lbl: 'Polar SCL' },
+    { m: 'ldpc', col: '#34d399', dash: [], w: codeMode === 'ldpc' ? 2.8 : 1.4, lbl: 'LDPC BP' }
+  ];
+  curves.forEach(c => {
+    ctx2.strokeStyle = c.col; ctx2.lineWidth = c.w; ctx2.setLineDash(c.dash);
+    ctx2.beginPath();
+    let started = false;
+    for (let db = bxMin; db <= bxMax; db += 0.2) {
+      const b = codedBer(db, c.m, iter);
+      const lb = Math.max(byMin, Math.min(byMax, Math.log10(b)));
+      if (!started) { ctx2.moveTo(BX(db), BY(lb)); started = true; }
+      else ctx2.lineTo(BX(db), BY(lb));
+    }
+    ctx2.stroke();
+  });
+  ctx2.setLineDash([]);
+
+  // Marker for current Eb/N0
+  const curLb = Math.max(byMin, Math.min(byMax, Math.log10(curBer)));
+  ctx2.fillStyle = '#38bdf8';
+  ctx2.beginPath(); ctx2.arc(BX(ebn0Db), BY(curLb), 5.5, 0, Math.PI * 2); ctx2.fill();
+  ctx2.strokeStyle = '#fff'; ctx2.lineWidth = 1.4; ctx2.stroke();
+
+  ctx2.strokeStyle = '#475569'; ctx2.lineWidth = 1.2;
+  ctx2.strokeRect(pad.l, pad.t, pw, ph);
+  ctx2.fillStyle = '#94a3b8'; ctx2.font = '11px sans-serif';
+  ctx2.fillText('BER 瀑布曲线 (log10 BER vs Eb/N0)', pad.l, 18);
+  ctx2.fillText('Eb/N0 (dB)', pad.l + pw / 2 - 26, H - 8);
+  for (let gx = -2; gx <= 12; gx += 2) ctx2.fillText(gx, BX(gx) - 6, H - 24);
+  for (let gy = -7; gy <= 0; gy += 1) ctx2.fillText('1e' + gy, 8, BY(gy) + 4);
+}
+
+['sEbN0','sEta','sBw','sIter'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawShannonPanel);
+});
+
+// ========== Panel 2: 2D Particle Filter (SMC) ==========
+let pfResMode = 'systematic';
+let pfRunning = true;
+let pfState = null;
+
+function randn() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+function setResMode(m) {
+  pfResMode = m;
+  document.getElementById('bResSys').classList.toggle('active', m === 'systematic');
+  document.getElementById('bResNone').classList.toggle('active', m === 'none');
+}
+
+function togglePfRun() {
+  pfRunning = !pfRunning;
+  document.getElementById('bPfRun').classList.toggle('active', pfRunning);
+}
+
+function resetPf() {
+  const N = parseInt(document.getElementById('sPfN').value, 10);
+  const particles = [];
+  for (let i = 0; i < N; i++) {
+    particles.push({ x: -3.5 + randn() * 0.8, y: 0 + randn() * 0.8, w: 1 / N });
+  }
+  pfState = {
+    step: 0,
+    tx: -3.5, ty: 0.0,
+    trueHist: [{ x: -3.5, y: 0.0 }],
+    estHist: [{ x: -3.5, y: 0.0 }],
+    essHist: [N],
+    resCount: 0,
+    particles: particles,
+    beacons: [{ x: -4.2, y: -3.8 }, { x: 4.2, y: -3.8 }, { x: 0.0, y: 4.3 }]
+  };
+  drawPfPanel();
+}
+
+function stepPf(steps) {
+  if (!pfState) resetPf();
+  const targetN = parseInt(document.getElementById('sPfN').value, 10);
+  if (pfState.particles.length !== targetN) resetPf();
+  const q = parseFloat(document.getElementById('sPfQ').value);
+  const r = parseFloat(document.getElementById('sPfR').value);
+  const thFrac = parseFloat(document.getElementById('sPfTh').value);
+
+  for (let s = 0; s < steps; s++) {
+    pfState.step++;
+    const t = pfState.step * 0.16;
+    // Smooth nonlinear figure-8 / curved trajectory
+    const nx = 3.5 * Math.cos(t * 0.55 - Math.PI);
+    const ny = 2.6 * Math.sin(t * 1.1);
+    const dx = nx - pfState.tx;
+    const dy = ny - pfState.ty;
+    pfState.tx = nx; pfState.ty = ny;
+
+    // Range-bearing measurements to beacons
+    const zRanges = pfState.beacons.map(b => Math.hypot(nx - b.x, ny - b.y) + randn() * r);
+
+    // Predict & update weights
+    let wSum = 0;
+    let maxLogW = -1e9;
+    const logWs = new Float64Array(pfState.particles.length);
+    for (let i = 0; i < pfState.particles.length; i++) {
+      const p = pfState.particles[i];
+      p.x += dx + randn() * q;
+      p.y += dy + randn() * q;
+      let ll = 0;
+      for (let j = 0; j < pfState.beacons.length; j++) {
+        const b = pfState.beacons[j];
+        const predR = Math.hypot(p.x - b.x, p.y - b.y);
+        const err = zRanges[j] - predR;
+        ll += -0.5 * (err * err) / (r * r);
+      }
+      const lw = Math.log(Math.max(p.w, 1e-300)) + ll;
+      logWs[i] = lw;
+      if (lw > maxLogW) maxLogW = lw;
+    }
+    for (let i = 0; i < pfState.particles.length; i++) {
+      const w = Math.exp(logWs[i] - maxLogW);
+      pfState.particles[i].w = w;
+      wSum += w;
+    }
+    let wSqSum = 0, ex = 0, ey = 0;
+    for (let i = 0; i < pfState.particles.length; i++) {
+      pfState.particles[i].w /= (wSum || 1);
+      const w = pfState.particles[i].w;
+      wSqSum += w * w;
+      ex += w * pfState.particles[i].x;
+      ey += w * pfState.particles[i].y;
+    }
+    const ess = 1 / Math.max(wSqSum, 1e-12);
+
+    // Systematic resampling
+    if (pfResMode === 'systematic' && ess < thFrac * pfState.particles.length) {
+      const N = pfState.particles.length;
+      const cdf = new Float64Array(N);
+      cdf[0] = pfState.particles[0].w;
+      for (let i = 1; i < N; i++) cdf[i] = cdf[i - 1] + pfState.particles[i].w;
+      const u0 = Math.random() / N;
+      const nextP = [];
+      let idx = 0;
+      for (let i = 0; i < N; i++) {
+        const u = u0 + i / N;
+        while (idx < N - 1 && u > cdf[idx]) idx++;
+        nextP.push({
+          x: pfState.particles[idx].x + randn() * 0.03,
+          y: pfState.particles[idx].y + randn() * 0.03,
+          w: 1 / N
+        });
+      }
+      pfState.particles = nextP;
+      pfState.resCount++;
+    }
+
+    pfState.trueHist.push({ x: nx, y: ny });
+    pfState.estHist.push({ x: ex, y: ey });
+    pfState.essHist.push(ess);
+    if (pfState.trueHist.length > 90) {
+      pfState.trueHist.shift();
+      pfState.estHist.shift();
+      pfState.essHist.shift();
+    }
+  }
+  drawPfPanel();
+}
+
+function drawPfPanel() {
+  if (!pfState) resetPf();
+  const N = pfState.particles.length;
+  document.getElementById('vPfN').textContent = document.getElementById('sPfN').value;
+  document.getElementById('vPfQ').textContent = parseFloat(document.getElementById('sPfQ').value).toFixed(2);
+  document.getElementById('vPfR').textContent = parseFloat(document.getElementById('sPfR').value).toFixed(2);
+  document.getElementById('vPfTh').textContent = parseFloat(document.getElementById('sPfTh').value).toFixed(2);
+
+  const curEss = pfState.essHist[pfState.essHist.length - 1];
+  const curEst = pfState.estHist[pfState.estHist.length - 1];
+  const curErr = Math.hypot(curEst.x - pfState.tx, curEst.y - pfState.ty);
+  document.getElementById('kPfStep').textContent = pfState.step;
+  document.getElementById('kPfEss').textContent = curEss.toFixed(1) + ' / ' + N;
+  document.getElementById('kPfEss').style.color = curEss < 0.25 * N ? '#f87171' : '#34d399';
+  document.getElementById('kPfErr').textContent = curErr.toFixed(2) + ' m';
+  document.getElementById('kPfRes').textContent = pfState.resCount;
+
+  // Canvas 1: 2D Space
+  const cv1 = document.getElementById('cvPf2d');
+  const ctx1 = cv1.getContext('2d');
+  const W = cv1.width, H = cv1.height;
+  ctx1.clearRect(0, 0, W, H);
+  const sx = x => W / 2 + x * (W / 11);
+  const sy = y => H / 2 - y * (H / 10);
+
+  // Grid
+  ctx1.strokeStyle = '#1e293b'; ctx1.lineWidth = 1;
+  for (let g = -4; g <= 4; g += 2) {
+    ctx1.beginPath(); ctx1.moveTo(sx(g), 18); ctx1.lineTo(sx(g), H - 14); ctx1.stroke();
+    ctx1.beginPath(); ctx1.moveTo(14, sy(g)); ctx1.lineTo(W - 14, sy(g)); ctx1.stroke();
+  }
+
+  // Beacons
+  pfState.beacons.forEach((b, idx) => {
+    ctx1.fillStyle = '#a78bfa';
+    ctx1.beginPath();
+    ctx1.moveTo(sx(b.x), sy(b.y) - 7);
+    ctx1.lineTo(sx(b.x) - 6, sy(b.y) + 5);
+    ctx1.lineTo(sx(b.x) + 6, sy(b.y) + 5);
+    ctx1.closePath(); ctx1.fill();
+    ctx1.fillStyle = '#cbd5e1'; ctx1.font = '10px monospace';
+    ctx1.fillText('B' + (idx + 1), sx(b.x) + 8, sy(b.y) + 4);
+  });
+
+  // Particles
+  pfState.particles.forEach(p => {
+    const rad = Math.max(1.5, Math.min(7.5, Math.sqrt(p.w * N) * 2.6));
+    ctx1.fillStyle = 'rgba(56,189,248,0.55)';
+    ctx1.beginPath(); ctx1.arc(sx(p.x), sy(p.y), rad, 0, Math.PI * 2); ctx1.fill();
+  });
+
+  // True trajectory
+  ctx1.strokeStyle = '#fbbf24'; ctx1.lineWidth = 2;
+  ctx1.beginPath();
+  pfState.trueHist.forEach((pt, i) => i === 0 ? ctx1.moveTo(sx(pt.x), sy(pt.y)) : ctx1.lineTo(sx(pt.x), sy(pt.y)));
+  ctx1.stroke();
+
+  // PF estimated trajectory
+  ctx1.strokeStyle = '#34d399'; ctx1.lineWidth = 2;
+  ctx1.beginPath();
+  pfState.estHist.forEach((pt, i) => i === 0 ? ctx1.moveTo(sx(pt.x), sy(pt.y)) : ctx1.lineTo(sx(pt.x), sy(pt.y)));
+  ctx1.stroke();
+
+  // Current true & est markers
+  ctx1.fillStyle = '#fbbf24'; ctx1.beginPath(); ctx1.arc(sx(pfState.tx), sy(pfState.ty), 5.5, 0, Math.PI * 2); ctx1.fill();
+  ctx1.fillStyle = '#34d399'; ctx1.beginPath(); ctx1.arc(sx(curEst.x), sy(curEst.y), 5, 0, Math.PI * 2); ctx1.fill();
+  ctx1.fillStyle = '#94a3b8'; ctx1.font = '11px sans-serif';
+  ctx1.fillText('2D 测距信标非线性跟踪 (粒子云 + 后验均值)', 14, 16);
+
+  // Canvas 2: ESS History
+  const cv2 = document.getElementById('cvPfEss');
+  const ctx2 = cv2.getContext('2d');
+  ctx2.clearRect(0, 0, W, H);
+  const pad = { l: 44, r: 16, t: 28, b: 34 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const thVal = parseFloat(document.getElementById('sPfTh').value) * N;
+
+  ctx2.strokeStyle = '#1e293b'; ctx2.lineWidth = 1;
+  for (let f = 0; f <= 4; f++) {
+    const yy = pad.t + ph * (1 - f / 4);
+    ctx2.beginPath(); ctx2.moveTo(pad.l, yy); ctx2.lineTo(pad.l + pw, yy); ctx2.stroke();
+    ctx2.fillStyle = '#64748b'; ctx2.font = '10px monospace';
+    ctx2.fillText(Math.round(N * f / 4), 10, yy + 3);
+  }
+
+  // Threshold line
+  const thY = pad.t + ph * (1 - thVal / N);
+  ctx2.strokeStyle = '#f87171'; ctx2.setLineDash([4, 4]); ctx2.lineWidth = 1.4;
+  ctx2.beginPath(); ctx2.moveTo(pad.l, thY); ctx2.lineTo(pad.l + pw, thY); ctx2.stroke();
+  ctx2.setLineDash([]);
+  ctx2.fillStyle = '#f87171'; ctx2.font = '10px monospace';
+  ctx2.fillText('N_th = ' + Math.round(thVal), pad.l + 6, thY - 5);
+
+  // ESS curve
+  ctx2.strokeStyle = '#34d399'; ctx2.lineWidth = 2.2;
+  ctx2.beginPath();
+  const len = Math.max(1, pfState.essHist.length - 1);
+  pfState.essHist.forEach((v, i) => {
+    const px = pad.l + (i / Math.max(len, 20)) * pw;
+    const py = pad.t + ph * (1 - Math.min(N, v) / N);
+    if (i === 0) ctx2.moveTo(px, py); else ctx2.lineTo(px, py);
+  });
+  ctx2.stroke();
+
+  ctx2.strokeStyle = '#475569'; ctx2.lineWidth = 1.2;
+  ctx2.strokeRect(pad.l, pad.t, pw, ph);
+  ctx2.fillStyle = '#94a3b8'; ctx2.font = '11px sans-serif';
+  ctx2.fillText('有效粒子数 ESS = 1 / ∑(w̃_i)² 演化曲线', pad.l, 18);
+  ctx2.fillText('时间步 (滑动窗口)', pad.l + pw / 2 - 42, H - 10);
+}
+
+['sPfN','sPfQ','sPfR','sPfTh'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    if (id === 'sPfN') resetPf(); else drawPfPanel();
+  });
+});
+
+// ========== Panel 3: Speech Mel-Filterbank MFCC & NLMS AEC ==========
+let phoneme = 'a';
+let doubleTalk = false;
+
+function setPhoneme(p) {
+  phoneme = p;
+  document.getElementById('bVowelA').classList.toggle('active', p === 'a');
+  document.getElementById('bVowelI').classList.toggle('active', p === 'i');
+  document.getElementById('bFricS').classList.toggle('active', p === 's');
+  drawAudioPanel();
+}
+
+function toggleDoubleTalk() {
+  doubleTalk = !doubleTalk;
+  const btn = document.getElementById('bDtd');
+  btn.textContent = '双讲干扰 (Double-Talk): ' + (doubleTalk ? 'ON' : 'OFF');
+  btn.classList.toggle('active', doubleTalk);
+  drawAudioPanel();
+}
+
+function hzToMel(f) { return 2595 * Math.log10(1 + f / 700); }
+function melToHz(m) { return 700 * (Math.pow(10, m / 2595) - 1); }
+
+function drawAudioPanel() {
+  const M = parseInt(document.getElementById('sMelM').value, 10);
+  const f0 = parseFloat(document.getElementById('sF0').value);
+  const mu = parseFloat(document.getElementById('sMu').value);
+  const L = parseInt(document.getElementById('sEchoL').value, 10);
+
+  document.getElementById('vMelM').textContent = M;
+  document.getElementById('vF0').textContent = f0;
+  document.getElementById('vMu').textContent = mu.toFixed(2);
+  document.getElementById('vEchoL').textContent = L;
+
+  const fs = 16000, fMax = 8000;
+  const nBins = 256;
+  const formants = phoneme === 'a'
+    ? [{ f: 730, bw: 90, a: 1.0 }, { f: 1090, bw: 110, a: 0.85 }, { f: 2440, bw: 160, a: 0.45 }]
+    : phoneme === 'i'
+    ? [{ f: 270, bw: 70, a: 0.95 }, { f: 2290, bw: 130, a: 0.80 }, { f: 3010, bw: 170, a: 0.55 }]
+    : [{ f: 4500, bw: 950, a: 0.85 }, { f: 6200, bw: 1100, a: 0.95 }];
+
+  document.getElementById('kF1').textContent = formants[0].f + ' Hz';
+
+  // Synthetic speech magnitude spectrum
+  const spec = new Float64Array(nBins);
+  for (let k = 0; k < nBins; k++) {
+    const f = (k / (nBins - 1)) * fMax;
+    let env = 0.04;
+    formants.forEach(fm => {
+      const df = (f - fm.f) / fm.bw;
+      env += fm.a / (1 + df * df);
+    });
+    const harm = phoneme === 's' ? (0.7 + 0.3 * Math.sin(k * 1.7)) : (0.45 + 0.55 * Math.pow(Math.cos(Math.PI * f / f0), 8));
+    spec[k] = env * harm;
+  }
+
+  // Mel triangular filterbank
+  const mMin = hzToMel(80), mMax = hzToMel(fMax);
+  const melPts = [];
+  for (let i = 0; i <= M + 1; i++) melPts.push(melToHz(mMin + (mMax - mMin) * i / (M + 1)));
+
+  const logMel = new Float64Array(M);
+  for (let m = 0; m < M; m++) {
+    const fL = melPts[m], fC = melPts[m + 1], fR = melPts[m + 2];
+    let energy = 1e-6;
+    for (let k = 0; k < nBins; k++) {
+      const f = (k / (nBins - 1)) * fMax;
+      let w = 0;
+      if (f >= fL && f <= fC) w = (f - fL) / Math.max(1, fC - fL);
+      else if (f > fC && f <= fR) w = (fR - f) / Math.max(1, fR - fC);
+      energy += w * spec[k] * spec[k];
+    }
+    logMel[m] = Math.log(energy);
+  }
+
+  // DCT-II for first 12 MFCCs
+  const mfcc = new Float64Array(12);
+  for (let n = 0; n < 12; n++) {
+    let s = 0;
+    for (let m = 0; m < M; m++) s += logMel[m] * Math.cos(Math.PI * n * (m + 0.5) / M);
+    mfcc[n] = s * Math.sqrt(2 / M);
+  }
+  document.getElementById('kC1').textContent = mfcc[1].toFixed(2);
+
+  // Canvas 1: Mel Filterbank + Spectrum (top) & MFCC bars (bottom)
+  const cv1 = document.getElementById('cvMel');
+  const ctx1 = cv1.getContext('2d');
+  const W = cv1.width, H = cv1.height;
+  ctx1.clearRect(0, 0, W, H);
+
+  const pad = { l: 40, r: 14, t: 24, b: 20 };
+  const topH = 175, botTop = 225, botH = 92;
+  const pw = W - pad.l - pad.r;
+  const FX = f => pad.l + (f / fMax) * pw;
+
+  // Draw Mel triangles
+  for (let m = 0; m < M; m++) {
+    ctx1.strokeStyle = `hsla(${195 + (m / M) * 90}, 80%, 60%, 0.45)`;
+    ctx1.lineWidth = 1.1;
+    ctx1.beginPath();
+    ctx1.moveTo(FX(melPts[m]), pad.t + topH);
+    ctx1.lineTo(FX(melPts[m + 1]), pad.t + 30);
+    ctx1.lineTo(FX(melPts[m + 2]), pad.t + topH);
+    ctx1.stroke();
+  }
+
+  // Draw speech spectrum
+  let maxS = 1e-6;
+  for (let k = 0; k < nBins; k++) if (spec[k] > maxS) maxS = spec[k];
+  ctx1.strokeStyle = '#38bdf8'; ctx1.lineWidth = 1.9;
+  ctx1.beginPath();
+  for (let k = 0; k < nBins; k++) {
+    const px = pad.l + (k / (nBins - 1)) * pw;
+    const py = pad.t + topH - (spec[k] / maxS) * (topH - 12);
+    if (k === 0) ctx1.moveTo(px, py); else ctx1.lineTo(px, py);
+  }
+  ctx1.stroke();
+  ctx1.strokeStyle = '#475569'; ctx1.strokeRect(pad.l, pad.t, pw, topH);
+  ctx1.fillStyle = '#94a3b8'; ctx1.font = '11px sans-serif';
+  ctx1.fillText('语音频谱 & ' + M + ' 通道梅尔三角滤波器组 (0–8 kHz)', pad.l, 16);
+
+  // Draw MFCC bar chart (c1..c11)
+  const zeroY = botTop + botH / 2;
+  ctx1.strokeStyle = '#334155';
+  ctx1.beginPath(); ctx1.moveTo(pad.l, zeroY); ctx1.lineTo(pad.l + pw, zeroY); ctx1.stroke();
+  let maxC = 1;
+  for (let n = 1; n < 12; n++) if (Math.abs(mfcc[n]) > maxC) maxC = Math.abs(mfcc[n]);
+  const bwBar = pw / 11;
+  for (let n = 1; n < 12; n++) {
+    const val = mfcc[n] / maxC;
+    const bh = val * (botH * 0.44);
+    ctx1.fillStyle = val >= 0 ? '#a78bfa' : '#38bdf8';
+    ctx1.fillRect(pad.l + (n - 1) * bwBar + 4, val >= 0 ? zeroY - bh : zeroY, bwBar - 8, Math.abs(bh));
+    ctx1.fillStyle = '#94a3b8'; ctx1.font = '9.5px monospace';
+    ctx1.fillText('c' + n, pad.l + (n - 1) * bwBar + 7, botTop + botH + 12);
+  }
+  ctx1.fillStyle = '#94a3b8'; ctx1.font = '11px sans-serif';
+  ctx1.fillText('DCT-II 输出 MFCC 倒谱系数 (c1–c11)', pad.l, botTop - 6);
+
+  // Canvas 2: Deterministic NLMS AEC Simulation
+  const Nsim = 360;
+  // Seeded PRNG for smooth repeatable slider response
+  let seed = 1337;
+  const sRand = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * 2 - 1; };
+
+  const hTrue = new Float64Array(L);
+  for (let i = 0; i < L; i++) hTrue[i] = Math.exp(-i / (L * 0.35)) * Math.cos(i * 0.7) * 0.65;
+  const wHat = new Float64Array(L);
+  const xBuf = new Float64Array(L);
+  const erleArr = [];
+  let pEcho = 1e-4, pErr = 1e-4;
+
+  for (let n = 0; n < Nsim; n++) {
+    const x = sRand();
+    for (let i = L - 1; i > 0; i--) xBuf[i] = xBuf[i - 1];
+    xBuf[0] = x;
+
+    let dEcho = 0, yHat = 0, xNorm = 1e-3;
+    for (let i = 0; i < L; i++) {
+      dEcho += hTrue[i] * xBuf[i];
+      yHat += wHat[i] * xBuf[i];
+      xNorm += xBuf[i] * xBuf[i];
+    }
+    const nearSpeech = (doubleTalk && n > 180 && n < 250) ? 0.85 * Math.sin(n * 0.32) : 0;
+    const mic = dEcho + nearSpeech + 0.015 * sRand();
+    const err = mic - yHat;
+
+    // NLMS update
+    const step = mu / xNorm;
+    for (let i = 0; i < L; i++) wHat[i] += step * err * xBuf[i];
+
+    pEcho = 0.94 * pEcho + 0.06 * dEcho * dEcho;
+    pErr = 0.94 * pErr + 0.06 * (dEcho - yHat) * (dEcho - yHat);
+    const erle = 10 * Math.log10((pEcho + 1e-6) / (pErr + 1e-6));
+    erleArr.push(Math.max(-5, Math.min(35, erle)));
+  }
+
+  let hSq = 0, mSq = 0;
+  for (let i = 0; i < L; i++) { hSq += hTrue[i] * hTrue[i]; mSq += (hTrue[i] - wHat[i]) * (hTrue[i] - wHat[i]); }
+  const misDb = 10 * Math.log10((mSq + 1e-9) / (hSq + 1e-9));
+  const finalErle = erleArr[erleArr.length - 1];
+
+  document.getElementById('kErle').textContent = finalErle.toFixed(1) + ' dB';
+  document.getElementById('kErle').style.color = finalErle > 12 ? '#34d399' : '#fbbf24';
+  document.getElementById('kMis').textContent = misDb.toFixed(1) + ' dB';
+
+  const cv2 = document.getElementById('cvAec');
+  const ctx2 = cv2.getContext('2d');
+  ctx2.clearRect(0, 0, W, H);
+  const p2 = { l: 44, r: 16, t: 28, b: 36 };
+  const pw2 = W - p2.l - p2.r, ph2 = H - p2.t - p2.b;
+  const eyMin = -5, eyMax = 35;
+  const EX = i => p2.l + (i / (Nsim - 1)) * pw2;
+  const EY = v => p2.t + ph2 - (v - eyMin) / (eyMax - eyMin) * ph2;
+
+  ctx2.strokeStyle = '#1e293b'; ctx2.lineWidth = 1;
+  for (let g = 0; g <= 30; g += 10) {
+    ctx2.beginPath(); ctx2.moveTo(p2.l, EY(g)); ctx2.lineTo(p2.l + pw2, EY(g)); ctx2.stroke();
+    ctx2.fillStyle = '#64748b'; ctx2.font = '10px monospace';
+    ctx2.fillText(g + 'dB', 6, EY(g) + 3);
+  }
+
+  if (doubleTalk) {
+    ctx2.fillStyle = 'rgba(248,113,113,0.16)';
+    ctx2.fillRect(EX(180), p2.t, EX(250) - EX(180), ph2);
+    ctx2.fillStyle = '#f87171'; ctx2.font = '10px sans-serif';
+    ctx2.fillText('双讲发散区 (无 DTD 冻结)', EX(182), p2.t + 14);
+  }
+
+  ctx2.strokeStyle = '#34d399'; ctx2.lineWidth = 2.2;
+  ctx2.beginPath();
+  erleArr.forEach((v, i) => i === 0 ? ctx2.moveTo(EX(i), EY(v)) : ctx2.lineTo(EX(i), EY(v)));
+  ctx2.stroke();
+
+  ctx2.strokeStyle = '#475569'; ctx2.strokeRect(p2.l, p2.t, pw2, ph2);
+  ctx2.fillStyle = '#94a3b8'; ctx2.font = '11px sans-serif';
+  ctx2.fillText('NLMS 声学回声消除 (AEC) ERLE 收敛轨迹', p2.l, 18);
+  ctx2.fillText('采样迭代步 n (0–360)', p2.l + pw2 / 2 - 48, H - 10);
+}
+
+['sMelM','sF0','sMu','sEchoL'].forEach(id => {
+  document.getElementById(id).addEventListener('input', drawAudioPanel);
+});
+
+// ========== Init & Animation Loop ==========
+drawShannonPanel();
+resetPf();
+drawAudioPanel();
+setInterval(() => {
+  if (pfRunning && document.getElementById('pPf').classList.contains('active')) {
+    stepPf(1);
+  }
+}, 240);
+</script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>奈奎斯特采样、混叠频谱与 Z 平面极零点交互仪 · K-System Livebook</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --muted:#94a3b8; --acc:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); padding:18px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  .hdr { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px; }
+  .hdr h1 { margin:0; font-size:20px; color:#f8fafc; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:rgba(56,189,248,.15); color:var(--acc); border:1px solid var(--acc); font-weight:600; }
+  .grid { display:grid; grid-template-columns:320px 1fr; gap:16px; }
+  @media(max-width:820px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ctrl { margin-bottom:12px; }
+  .ctrl label { display:flex; justify-content:space-between; font-size:12.5px; color:#cbd5e1; margin-bottom:4px; }
+  .ctrl input[type=range] { width:100%; accent-color:var(--acc); }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi-box { background:#0f172a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kpi-k { font-size:11px; color:var(--muted); }
+  .kpi-v { font-size:15px; font-weight:700; color:var(--acc); margin-top:2px; font-family:ui-monospace,monospace; }
+  canvas { width:100%; height:300px; background:#0b1220; border:1px solid var(--line); border-radius:8px; display:block; }
+  .btn { padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:#0f172a; color:#e2e8f0; cursor:pointer; font-size:12px; font-weight:600; }
+  .btn.active, .btn:hover { background:var(--acc); color:#0f172a; border-color:var(--acc); }
+  .note { font-size:12.5px; color:#cbd5e1; line-height:1.6; margin-top:10px; padding:10px; background:#0f172a; border-radius:8px; border-left:3px solid var(--acc); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div>
+      <h1>奈奎斯特采样、混叠频谱与 Z 平面极零点交互仪</h1>
+      <div style="font-size:12.5px;color:#94a3b8;margin-top:4px">Lathi Ch.5, 11 + 潘矜矜 Ch.2–4 · 实时调整采样率 fs 与共轭极点半径 r 观察频谱混叠与 |H(e^jω)|</div>
+    </div>
+    <span class="badge">信号与 DSP · Livebook #1</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="ctrl"><label>信号频率 f0 (Hz) <b id="vF0">40</b></label><input id="sF0" type="range" min="10" max="150" value="40"></div>
+      <div class="ctrl"><label>采样频率 fs (Hz) <b id="vFs">100</b></label><input id="sFs" type="range" min="30" max="240" value="100"></div>
+      <div class="ctrl"><label>IIR 共轭极点半径 r <b id="vR">0.85</b></label><input id="sR" type="range" min="0.1" max="0.98" step="0.02" value="0.85"></div>
+      <div class="ctrl"><label>极点角频率 θ (rad) <b id="vTh">0.80</b></label><input id="sTh" type="range" min="0.1" max="3.0" step="0.05" value="0.8"></div>
+      <div class="note" id="aliasNote"></div>
+    </div>
+    <div class="card">
+      <div class="kpi">
+        <div class="kpi-box"><div class="kpi-k">奈奎斯特极限 fs/2</div><div class="kpi-v" id="kNyq">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">观测混叠频率 f_alias</div><div class="kpi-v" id="kAl">—</div></div>
+        <div class="kpi-box"><div class="kpi-k">极点稳定性 |p| &lt; 1</div><div class="kpi-v" id="kStab">—</div></div>
+      </div>
+      <canvas id="cv" width="680" height="300"></canvas>
+    </div>
+  </div>
+<script>
+["sF0","sFs","sR","sTh"].forEach(i=>document.getElementById(i).addEventListener("input",draw));
+function draw(){
+  const f0=+sF0.value, fs=+sFs.value, r=+sR.value, th=+sTh.value;
+  vF0.textContent=f0; vFs.textContent=fs; vR.textContent=r.toFixed(2); vTh.textContent=th.toFixed(2);
+  const nyq=fs/2;
+  let fa = f0 % fs; if(fa > nyq) fa = fs - fa;
+  kNyq.textContent=nyq.toFixed(1)+" Hz"; kAl.textContent=fa.toFixed(1)+" Hz";
+  kStab.textContent=r<1?"稳定 (单位圆内)":"临界/发散";
+  aliasNote.innerHTML = f0 <= nyq ? "<b>满足采样定理 (fs ≥ 2 f0)</b>：无频谱混叠，可理想重构。"
+    : "<b>发生频谱混叠 (fs &lt; 2 f0)</b>：高频 f0="+f0+" Hz 折叠伪装为 "+fa.toFixed(1)+" Hz！";
+  const cv=document.getElementById("cv"), ctx=cv.getContext("2d"), W=cv.width, H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  // Left: Z-plane unit circle; Right: |H(e^jw)|
+  const cx=140, cy=150, Rpx=95;
+  ctx.strokeStyle="#475569"; ctx.beginPath(); ctx.arc(cx,cy,Rpx,0,Math.PI*2); ctx.stroke();
+  const px1=cx+r*Rpx*Math.cos(th), py1=cy-r*Rpx*Math.sin(th), py2=cy+r*Rpx*Math.sin(th);
+  ctx.strokeStyle="#f43f5e"; ctx.lineWidth=2;
+  [py1,py2].forEach(py=>{ ctx.beginPath(); ctx.moveTo(px1-5,py-5); ctx.lineTo(px1+5,py+5); ctx.moveTo(px1+5,py-5); ctx.lineTo(px1-5,py+5); ctx.stroke(); });
+  // Frequency response right side
+  ctx.strokeStyle="#38bdf8"; ctx.lineWidth=2.5; ctx.beginPath();
+  for(let x=280;x<W-20;x++){
+    const w=((x-280)/(W-300))*Math.PI;
+    const d1=Math.hypot(Math.cos(w)-r*Math.cos(th), Math.sin(w)-r*Math.sin(th));
+    const d2=Math.hypot(Math.cos(w)-r*Math.cos(-th), Math.sin(w)-r*Math.sin(-th));
+    const mag=Math.min(8, 1/(d1*d2+0.05));
+    const y=H-35 - (mag/8)*(H-70);
+    if(x===280) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+  ctx.fillStyle="#94a3b8"; ctx.font="12px monospace";
+  ctx.fillText("Z 平面极点", 100, 24);
+  ctx.fillText("|H(e^jω)| 幅频响应 (0 → π)", 320, 24);
+}
+draw();
+</script>
+
+</div>
+</body>
+</html>
